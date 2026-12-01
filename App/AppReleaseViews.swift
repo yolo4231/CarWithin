@@ -8,6 +8,9 @@ struct ReleaseHistoryView: View {
     }
 
     private static let evoPlayReleases = [
+        EvoPlayRelease(version: "1.2.15", notes: """
+            - 更新 EvoPlay 应用图标，使用深蓝底色、车机屏幕和青色导航箭头。
+            """),
         EvoPlayRelease(version: "1.2.14", notes: """
             - 画面、声音、后台与画中画等设置直接在「设置」首页显示。
             - 「Wi-Fi 与预设」直接列出已保存的 Wi-Fi，点按即可切换并查看当前使用的预设。

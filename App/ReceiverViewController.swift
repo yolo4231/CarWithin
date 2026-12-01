@@ -632,6 +632,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         stack.axis = .vertical; stack.spacing = 16; stack.translatesAutoresizingMaskIntoConstraints = false
         let scroll = ProjectionPageScrollView(); scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.keyboardDismissMode = .interactive
+        scroll.panGestureRecognizer.require(toFail: videoSurface.videoTouchGesture)
         view.addSubview(scroll); scroll.addSubview(stack)
         let preferredWidth = stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -36)
         preferredWidth.priority = UILayoutPriority(999)
@@ -1234,6 +1235,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     @objc private func showFullscreen() {
         guard displayedVideo, fullscreenContainer == nil else { return }
         view.endEditing(true)
+        videoSurface.releaseAllTouches()
         NSLayoutConstraint.deactivate(inlineVideoConstraints)
         videoSurface.removeFromSuperview()
         let container = UIView(); container.backgroundColor = .black; container.translatesAutoresizingMaskIntoConstraints = false
@@ -1307,6 +1309,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     @objc private func hideFullscreen() {
         guard let container = fullscreenContainer else { return }
+        videoSurface.releaseAllTouches()
         fullscreenFadeTimer?.invalidate()
         fullscreenFadeTimer = nil
         fullscreenExitButton = nil

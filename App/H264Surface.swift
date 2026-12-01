@@ -6,6 +6,14 @@ final class H264Surface: UIView {
     override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
     private var display: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }
     var pictureInPictureLayer: AVSampleBufferDisplayLayer { display }
+    lazy var videoTouchGesture: UILongPressGestureRecognizer = {
+        let gesture = UILongPressGestureRecognizer(target: self, action: #selector(reserveVideoTouch))
+        gesture.minimumPressDuration = 0
+        gesture.allowableMovement = 10_000
+        gesture.cancelsTouchesInView = false
+        gesture.delaysTouchesEnded = false
+        return gesture
+    }()
     var isReadyForPictureInPicture: Bool {
         guard format != nil, !awaitingKeyframe, !rendererNeedsRecovery, window != nil, !isHidden, !bounds.isEmpty else { return false }
         if #available(iOS 17.4, *) { return display.isReadyForDisplay }
@@ -34,6 +42,7 @@ final class H264Surface: UIView {
         display.videoGravity = .resizeAspect
         isUserInteractionEnabled = true
         isMultipleTouchEnabled = true
+        addGestureRecognizer(videoTouchGesture)
         NotificationCenter.default.addObserver(self, selector: #selector(decodeFailed(_:)),
             name: .AVSampleBufferDisplayLayerFailedToDecode, object: display)
         NotificationCenter.default.addObserver(self, selector: #selector(rendererFlushChanged),
@@ -70,6 +79,14 @@ final class H264Surface: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError("不支持从 Storyboard 创建 H264Surface") }
+
+    // Make the page pan fail for touches that begin on the picture. Raw touch callbacks send HID events.
+    @objc private func reserveVideoTouch() {}
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        guard hasEnqueuedFrame, let picture = videoPictureRect else { return false }
+        return picture.contains(point)
+    }
 
     /// Frames were skipped while the app was in the background: start again at a fresh keyframe.
     func resumeAfterBackground(skippedFrames: Bool) {
@@ -205,10 +222,15 @@ final class H264Surface: UIView {
     private var fingers: [ObjectIdentifier: (id: Int, touch: UITouch)] = [:]
     private var nextFingerID = 0
 
-    private func normalized(_ touch: UITouch) -> CGPoint? {
+    private var videoPictureRect: CGRect? {
         guard let format else { return nil }
         let dimensions = CMVideoFormatDescriptionGetDimensions(format)
-        let rect = AVMakeRect(aspectRatio: CGSize(width: Int(dimensions.width), height: Int(dimensions.height)), insideRect: bounds)
+        guard dimensions.width > 0, dimensions.height > 0, !bounds.isEmpty else { return nil }
+        return AVMakeRect(aspectRatio: CGSize(width: Int(dimensions.width), height: Int(dimensions.height)), insideRect: bounds)
+    }
+
+    private func normalized(_ touch: UITouch) -> CGPoint? {
+        guard let rect = videoPictureRect else { return nil }
         guard rect.width > 0, rect.height > 0 else { return nil }
         let point = touch.location(in: self)
         return CGPoint(x: min(max((point.x - rect.minX) / rect.width, 0), 1),

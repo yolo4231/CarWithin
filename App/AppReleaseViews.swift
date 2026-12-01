@@ -8,6 +8,10 @@ struct ReleaseHistoryView: View {
     }
 
     private static let evoPlayReleases = [
+        EvoPlayRelease(version: "1.2.13", notes: """
+            - 从 CarPlay 画面内起手的滑动只操作 CarPlay，从画面外起手则滚动投屏页。
+            - 切换全屏时释放上一段触控，减少残留手势造成的误触。
+            """),
         EvoPlayRelease(version: "1.2.12", notes: """
             - 浏览器和 iPhone 本机输出沿用直接回连方式，启动日志显示本次使用的 Wi-Fi 预设。
             - 经典投屏可接续旧版已保存的 Wi-Fi 预设和密码。

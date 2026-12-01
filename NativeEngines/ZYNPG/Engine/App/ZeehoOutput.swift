@@ -88,6 +88,7 @@ final class ZeehoOutput {
 
     func start(localAddress: String, targetAddress: String, phone: ZeehoPhoneInfo,
                targetFPS: Int = ZeehoOutput.defaultFPS,
+               transport: InstrumentTransportFactory? = nil,
                keyControlEnabled: Bool = true,
                keyMap: ZeehoKeyMapConfig? = nil,
                customLeftDoubleTapAction: ZeehoCustomLeftDoubleTapAction = .playPause,
@@ -109,7 +110,7 @@ final class ZeehoOutput {
             return m
         }()
         let next = Session(queue: queue, altQueue: altQueue, localAddress: localAddress, targetAddress: targetAddress,
-                           phone: phone, targetFPS: targetFPS, keyControlEnabled: keyControlEnabled,
+                           phone: phone, targetFPS: targetFPS, transport: transport, keyControlEnabled: keyControlEnabled,
                            keyMap: resolvedMap,
                            ultraMode: initialMode, telemetryProvider: initialProvider,
                            fusionOverlayProvider: initialFusionProvider,
@@ -433,7 +434,9 @@ final class ZeehoOutput {
         private let mainSlot: DecoderSlot
         private let altSlot: DecoderSlot
 
-        private var connection: ZeehoConnection?
+        private let transport: InstrumentTransportFactory?
+        private var connection: (any InstrumentVideoTransport)?
+        private var encoderSize: (width: Int, height: Int)?
         private var encoder: H264Encoder?
         private lazy var compositor = CIContext(options: [.useSoftwareRenderer: true, .cacheIntermediates: false])
         private var lastKeyframe = -Double.infinity
@@ -450,7 +453,7 @@ final class ZeehoOutput {
         private let ultraRenderer = ZeehoUltraRenderer()
 
         init(queue: DispatchQueue, altQueue: DispatchQueue, localAddress: String, targetAddress: String,
-             phone: ZeehoPhoneInfo, targetFPS: Int, keyControlEnabled: Bool,
+             phone: ZeehoPhoneInfo, targetFPS: Int, transport: InstrumentTransportFactory?, keyControlEnabled: Bool,
              keyMap: ZeehoKeyMapConfig,
              ultraMode: ReceiverConfiguration.UltraDisplayMode, telemetryProvider: TelemetryProvider?,
              fusionOverlayProvider: FusionOverlayProvider?,
@@ -464,7 +467,8 @@ final class ZeehoOutput {
             self.localAddress = localAddress
             self.targetAddress = targetAddress
             self.phone = phone
-            self.targetFPS = max(15, min(60, targetFPS))
+            self.targetFPS = max(15, min(transport == nil ? 60 : 30, targetFPS))
+            self.transport = transport
             self.keyControlEnabled = keyControlEnabled
             self.ultraMode = ultraMode
             self.telemetryProvider = telemetryProvider
@@ -537,7 +541,9 @@ final class ZeehoOutput {
                 }
                 var failures = 0
                 while active {
-                    let liveLocalIP = ReceiverConfiguration.localIPv4Address(inSameSubnet24As: targetAddress)
+                    let liveLocalIP = transport == nil
+                        ? ReceiverConfiguration.localIPv4Address(inSameSubnet24As: targetAddress)
+                        : ReceiverConfiguration.wifiIPv4Address()
                     if failures > 0 && liveLocalIP == nil {
                         report("等待极核 Wi-Fi 恢复…")
                         reportPhase(.retrying)
@@ -545,7 +551,9 @@ final class ZeehoOutput {
                         continue
                     }
                     reportPhase(.connecting)
-                    let current = ZeehoConnection(localIP: liveLocalIP ?? localAddress, targetIP: targetAddress,
+                    let address = liveLocalIP ?? localAddress
+                    let current = transport?(address, targetAddress, phone, onLog)
+                        ?? ZeehoConnection(localIP: address, targetIP: targetAddress,
                         profile: .zeeho62, phone: phone, onKeyEvent: { [weak self] event in
                             self?.handleKeyEvent(event)
                         }, log: onLog)
@@ -562,7 +570,14 @@ final class ZeehoOutput {
                             current.close()
                             break
                         }
+                        let size = try current.negotiatedVideoSize()
+                        if let encoderSize, encoderSize != size {
+                            encoder?.invalidate()
+                            encoder = nil
+                        }
+                        encoderSize = size
                         failures = 0
+                        onLog("仪表已协商 \(size.width)×\(size.height) · 最高 \(targetFPS) FPS")
                         report("仪表已连接，等待 CarPlay 画面…")
                         reportPhase(.connectedWaitingVideo)
                         var first = true
@@ -648,7 +663,7 @@ final class ZeehoOutput {
                                 case .fusionMap: statusLabel = "正在投屏 · 融合地图仪表 · \(targetFPS) FPS"
                                 case .fullCluster: statusLabel = "正在投屏 · 全屏数字仪表 · \(targetFPS) FPS"
                                 case .overlayBar: statusLabel = "正在投屏 · CarPlay + 悬浮条 · \(targetFPS) FPS"
-                                case .off: statusLabel = "正在投屏 · 1024×600 · \(targetFPS) FPS"
+                                case .off: statusLabel = "正在投屏 · \(size.width)×\(size.height) · \(targetFPS) FPS"
                                 }
                             }
                             guard let result else {
@@ -715,7 +730,7 @@ final class ZeehoOutput {
             translator.reset()
             mainSlot.cancel()
             altSlot.cancel()
-            let current = lock.withLock { () -> ZeehoConnection? in
+            let current = lock.withLock { () -> (any InstrumentVideoTransport)? in
                 cancelled = true
                 let current = connection
                 connection = nil
@@ -737,10 +752,11 @@ final class ZeehoOutput {
         }
 
         private func encodeFrameBuffer(_ image: CVPixelBuffer, at now: Double, forceKeyframe: Bool) -> H264EncodedFrame? {
+            guard let size = encoderSize else { return nil }
             do {
                 if encoder == nil {
                     guard now - lastEncoderCreateFailure >= 0.15 else { return nil }
-                    encoder = try H264Encoder(width: ZeehoOutput.width, height: ZeehoOutput.height,
+                    encoder = try H264Encoder(width: size.width, height: size.height,
                                               fps: targetFPS, bitrate: ZeehoOutput.bitrate(forFPS: targetFPS)) { [weak self] result in
                         guard let self else { return }
                         self.lock.withLock { self.encoded = result }
@@ -749,7 +765,7 @@ final class ZeehoOutput {
                     lastKeyframe = -.infinity
                 }
                 guard let encoder else { return nil }
-                try encoder.encode(try fittedImage(image), presentationTime: CMTime(seconds: now, preferredTimescale: 1_000_000),
+                try encoder.encode(try fittedImage(image, width: size.width, height: size.height, preserveAll: transport != nil), presentationTime: CMTime(seconds: now, preferredTimescale: 1_000_000),
                                    forceKeyframe: forceKeyframe || lastKeyframe == -.infinity)
                 encoder.complete()
                 let result = lock.withLock {
@@ -818,8 +834,8 @@ final class ZeehoOutput {
             return buffer
         }
 
-        private func fittedImage(_ image: CVPixelBuffer) throws -> CVPixelBuffer {
-            let width = ZeehoOutput.width, height = ZeehoOutput.height
+        private func fittedImage(_ image: CVPixelBuffer, width: Int = ZeehoOutput.width,
+                                 height: Int = ZeehoOutput.height, preserveAll: Bool = false) throws -> CVPixelBuffer {
             if CVPixelBufferGetWidth(image) == width,
                CVPixelBufferGetHeight(image) == height,
                CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_32BGRA { return image }
@@ -829,13 +845,16 @@ final class ZeehoOutput {
             guard status == kCVReturnSuccess, let buffer else { throw ConfigurationError("无法分配极核缩放画面（\(status)）") }
             // Cover fill：铺满 1024×600，裁掉超出部分，避免上下/左右黑边。
             let source = CIImage(cvPixelBuffer: image)
-            let scale = max(CGFloat(width) / source.extent.width, CGFloat(height) / source.extent.height)
+            let horizontal = CGFloat(width) / source.extent.width
+            let vertical = CGFloat(height) / source.extent.height
+            let scale = preserveAll ? min(horizontal, vertical) : max(horizontal, vertical)
             let scaled = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             let positioned = scaled.transformed(by: CGAffineTransform(
                 translationX: (CGFloat(width) - scaled.extent.width) / 2,
                 y: (CGFloat(height) - scaled.extent.height) / 2))
             let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-            compositor.render(positioned.cropped(to: bounds),
+            let content = preserveAll ? positioned.composited(over: CIImage(color: .black).cropped(to: bounds)) : positioned
+            compositor.render(content.cropped(to: bounds),
                               to: buffer, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
             return buffer
         }
@@ -870,7 +889,7 @@ final class ZeehoOutput {
         func close() {
             translator.reset()
             reportPhase(.idle)
-            let current = lock.withLock { () -> ZeehoConnection? in
+            let current = lock.withLock { () -> (any InstrumentVideoTransport)? in
                 let current = connection
                 connection = nil
                 return current

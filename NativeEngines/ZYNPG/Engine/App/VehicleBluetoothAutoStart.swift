@@ -624,7 +624,7 @@ final class VehicleBluetoothAutoStartManager: NSObject, CBCentralManagerDelegate
             userDisconnecting = false
             return
         }
-        // Re-arm pending connection immediately so iOS wakes ZYNPG_JH on next ride.
+        // Re-arm pending connection immediately so iOS wakes EvoPlay on next ride.
         armBLEConnectionOnQueue()
     }
 
@@ -773,7 +773,7 @@ final class AppAutoStartCoordinator: @unchecked Sendable {
         case .queuedNeedsNotification:
             VehicleBluetoothAutoStartManager.shared.postBackgroundWakeNotification(
                 title: "已检测到车机蓝牙连接",
-                body: "\(reason) · 轻点打开 ZYNPG_JH 启动 CarPlay"
+                body: "\(reason) · 轻点打开 EvoPlay 启动 CarPlay"
             )
         case .suppressed:
             break

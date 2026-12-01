@@ -141,10 +141,10 @@ enum LocalTLSIdentity {
         let point = try publicKeyPoint(key)
         let issuerPoint = isRoot ? point : try publicKeyPoint(issuerKey)
         let suffix = SHA256.hash(data: issuerPoint).prefix(4).map { String(format: "%02X", $0) }.joined()
-        let issuer = name("CarWithin HTTPS " + suffix)
+        let issuer = name("EvoPlay HTTPS " + suffix)
         let notBefore = Date().addingTimeInterval(-3600)
         let notAfter = Date().addingTimeInterval((isRoot ? 3650 : 397) * 86_400)
-        let tbs = tbsCertificate(publicKey: point, issuer: issuer, subject: isRoot ? issuer : name("CarWithin"),
+        let tbs = tbsCertificate(publicKey: point, issuer: issuer, subject: isRoot ? issuer : name("EvoPlay"),
                                  addresses: addresses, notBefore: notBefore, notAfter: notAfter, isRoot: isRoot)
         var error: Unmanaged<CFError>?
         guard let signature = SecKeyCreateSignature(issuerKey, .ecdsaSignatureMessageX962SHA256, tbs as CFData, &error) as Data? else {
@@ -236,12 +236,12 @@ extension LocalTLSIdentity {
         let certificate: [String: Any] = [
             "PayloadType": "com.apple.security.root", "PayloadVersion": 1,
             "PayloadUUID": UUID().uuidString, "PayloadIdentifier": identifier + ".root",
-            "PayloadDisplayName": "CarWithin HTTPS 根证书", "PayloadContent": root
+            "PayloadDisplayName": "EvoPlay HTTPS 根证书", "PayloadContent": root
         ]
         let configuration: [String: Any] = [
             "PayloadType": "Configuration", "PayloadVersion": 1,
             "PayloadUUID": UUID().uuidString, "PayloadIdentifier": identifier,
-            "PayloadDisplayName": "CarWithin HTTPS", "PayloadContent": [certificate]
+            "PayloadDisplayName": "EvoPlay HTTPS", "PayloadContent": [certificate]
         ]
         return try PropertyListSerialization.data(fromPropertyList: configuration, format: .xml, options: 0)
     }

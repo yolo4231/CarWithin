@@ -3,7 +3,7 @@ import Darwin
 import Security
 
 struct ReceiverConfiguration {
-    var name = "ZYNPG_JH"
+    var name = "EvoPlay"
     var address: String
     var ssid: String
     var password: String
@@ -22,6 +22,7 @@ struct ReceiverConfiguration {
     /// 会话请求里省略无线网络组，避免空 SSID 触发「数据格式错误」。
     var skipsWiFiJoin = false
     var zeehoAddress: String? = "192.168.0.1"
+    var instrumentTransport: InstrumentTransportFactory?
     var zeehoPhoneInfo: ZeehoPhoneInfo?
     var zeehoKeyControlEnabled = true
     var zeehoCustomLeftDoubleTapAction: ZeehoCustomLeftDoubleTapAction = .playPause
@@ -32,7 +33,7 @@ struct ReceiverConfiguration {
     var widthPhysicalMM = CarPlayInfo.defaultWidthPhysicalMM
     /// Square PNG (≤ 192 px) for the car button on the CarPlay home screen; nil hides it.
     var oemIconPNG: Data?
-    var oemIconLabel = "ZYNPG_JH"
+    var oemIconLabel = "EvoPlay"
 
     /// Choices for "CarPlay 图标大小", as declared screen widths.
     static let iconSizes: [(title: String, widthMM: Int)] = [("大", 125), ("默认", 200), ("较小", 250), ("最小", 300)]

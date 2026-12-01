@@ -2,17 +2,10 @@ import CoreImage
 import Foundation
 import VideoToolbox
 
-private protocol ZeehoVideoTransport: Sendable {
-    func start() throws
-    func checkHealth() throws
-    func negotiatedVideoSize() throws -> (width: Int, height: Int)
-    func waitForH264Request() throws
-    func sendH264(_ accessUnit: Data) throws
-    func close()
-}
+import ZYNPGEngine
 
-extension TailingConnection: ZeehoVideoTransport {}
-extension ZeehoConnection: ZeehoVideoTransport {
+extension TailingConnection: InstrumentVideoTransport {}
+extension ZeehoConnection: InstrumentVideoTransport {
     func negotiatedVideoSize() throws -> (width: Int, height: Int) {
         try checkHealth()
         return (ZeehoDisplayProfile.zeeho62.width, ZeehoDisplayProfile.zeeho62.height)
@@ -62,7 +55,7 @@ final class ZeehoOutput {
         private var decodeError: Error?
         private var encoded: Result<H264EncodedFrame, Error>?
 
-        private let connection: any ZeehoVideoTransport
+        private let connection: any InstrumentVideoTransport
         private let keyTranslator: ZeehoKeyTranslator?
         private let outputFPS: Int
         private var decoder: TailingH264Decoder?

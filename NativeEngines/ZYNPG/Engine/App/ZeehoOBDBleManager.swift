@@ -536,7 +536,7 @@ final class ZeehoOBDBleManager: NSObject, CBCentralManagerDelegate, CBPeripheral
             let errText: String
             switch central.state {
             case .poweredOff: errText = "手机蓝牙未开启"
-            case .unauthorized: errText = "未授予蓝牙权限，请在「系统设置 › ZYNPG_JH」开启"
+            case .unauthorized: errText = "未授予蓝牙权限，请在「系统设置 › EvoPlay」开启"
             default: errText = "当前设备不支持低功耗蓝牙"
             }
             lock.withLock {

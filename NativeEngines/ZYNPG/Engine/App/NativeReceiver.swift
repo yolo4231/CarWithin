@@ -155,7 +155,7 @@ final class NativeReceiver {
     private func startZeehoOutput(_ configuration: ReceiverConfiguration) {
         fusionEnteredAt = configuration.ultraDisplayMode == .fusionMap ? ProcessInfo.processInfo.systemUptime : nil
         guard let target = configuration.zeehoAddress else { return }
-        let phone = configuration.zeehoPhoneInfo ?? ZeehoPhoneInfo(package: Bundle.main.bundleIdentifier ?? "ZYNPG_JH",
+        let phone = configuration.zeehoPhoneInfo ?? ZeehoPhoneInfo(package: Bundle.main.bundleIdentifier ?? "EvoPlay",
             versionCode: Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0,
             model: "iPhone", systemVersion: ProcessInfo.processInfo.operatingSystemVersionString,
             width: configuration.width, height: configuration.height, rotation: 1)
@@ -166,7 +166,7 @@ final class NativeReceiver {
             return host.isActive ? host.currentFrame() : nil
         }
         zeeho.start(localAddress: configuration.address, targetAddress: target, phone: phone,
-            targetFPS: configuration.zeehoFPS,
+            targetFPS: configuration.zeehoFPS, transport: configuration.instrumentTransport,
             keyControlEnabled: configuration.zeehoKeyControlEnabled,
             keyMap: configuration.zeehoKeyMap,
             customLeftDoubleTapAction: configuration.zeehoCustomLeftDoubleTapAction,

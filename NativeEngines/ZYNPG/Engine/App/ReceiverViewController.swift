@@ -6,10 +6,20 @@ import NetworkExtension
 import UIKit
 
 final class ReceiverViewController: UIViewController, CLLocationManagerDelegate {
-    private static let defaultZeehoAddress = LANSimulator.defaultZeehoAddress
 
     /// 实际推流目标：默认实车 `192.168.0.1`；打开「局域网投屏模拟器」后指向 PC。
-    private var zeehoTargetAddress: String { LANSimulator.targetAddress }
+    private let instrumentModel = ChoiceMenu(items: ["极核 AE3 Pro 5 寸", "极核 6.2 寸"])
+    private let ae3AddressField = UITextField()
+    fileprivate var ae3Transport: InstrumentTransportFactory?
+    fileprivate var initialAE3Address = LANSimulator.defaultZeehoAddress
+    private var usesAE3Transport: Bool {
+        !LANSimulator.isActive && instrumentModel.selectedSegmentIndex == 0 && ae3Transport != nil
+    }
+    private var zeehoTargetAddress: String {
+        guard usesAE3Transport else { return LANSimulator.targetAddress }
+        let entered = ae3AddressField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return entered.isEmpty ? initialAE3Address : entered
+    }
 
     private let receiver = NativeReceiver()
     private let sameDevice = SameDeviceProbe()
@@ -257,7 +267,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         #if targetEnvironment(simulator)
         log("模拟器无法验证 CoreAccessories 真机能力")
         #else
-        log("正在 iPhone/iPad 真机上运行 ZYNPG_JH（无本机画面渲染）")
+        log("正在 iPhone/iPad 真机上运行 EvoPlay（无本机画面渲染）")
         #endif
 
         NotificationCenter.default.addObserver(self, selector: #selector(willResignActive), name: UIApplication.willResignActiveNotification, object: nil)
@@ -417,13 +427,13 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
         let connection = UIButton(type: .system)
         var configuration = UIButton.Configuration.tinted()
-        configuration.title = "输出目标 · 极核 6.2 寸"
-        configuration.subtitle = "ZYNPG_JH 增强方案 · Wi-Fi 与预设"
+        configuration.title = "输出预设"
+        configuration.subtitle = "选择仪表、地址与帧率"
         configuration.image = UIImage(systemName: "display")
         configuration.imagePadding = 10
         connection.configuration = configuration
         connection.contentHorizontalAlignment = .leading
-        connection.addTarget(self, action: #selector(openWiFiSettings), for: .touchUpInside)
+        connection.addTarget(self, action: #selector(openOutputPreset), for: .touchUpInside)
         let mainStack = UIStackView(arrangedSubviews: [heroStack, connection, stepsCard, actionStack, statusTilesStack, controlCard])
         mainStack.axis = .vertical
         mainStack.spacing = 16
@@ -804,8 +814,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     private func setStatus(_ title: String, badge: String? = nil, tint: UIColor, symbol: String, pulsing: Bool) {
         statusLabel.text = title
-        evoPreview.update(model: "极核 6.2 寸", state: title, active: zeehoPhase == .streaming,
-                          details: "1024 × 600 仪表", fps: frameRateControl.selectedTitle)
+        evoPreview.update(model: LANSimulator.isActive ? "局域网投屏模拟器" : instrumentModel.selectedTitle,
+                          state: title, active: zeehoPhase == .streaming,
+                          details: usesAE3Transport ? "5 英寸 · 协商分辨率" : "1024 × 600 仪表",
+                          fps: "最高 \(selectedZeehoFPS) FPS")
         if let badge {
             modeBadgeLabel.text = badge
             modeBadgeLabel.textColor = tint
@@ -1099,9 +1111,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     private var selectedZeehoFPS: Int {
         let index = frameRateControl.selectedSegmentIndex
-        return ReceiverConfiguration.zeehoFPSOptions.indices.contains(index)
+        let fps = ReceiverConfiguration.zeehoFPSOptions.indices.contains(index)
             ? ReceiverConfiguration.zeehoFPSOptions[index]
             : ZeehoOutput.defaultFPS
+        return usesAE3Transport ? min(30, fps) : fps
     }
 
     private var selectedUltraMode: ReceiverConfiguration.UltraDisplayMode {
@@ -1122,7 +1135,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private func configureDisplay(_ config: inout ReceiverConfiguration) {
         let fps = selectedZeehoFPS
         config.width = ZeehoOutput.width
-        config.height = ZeehoOutput.height
+        config.height = usesAE3Transport ? 480 : ZeehoOutput.height
+        config.instrumentTransport = usesAE3Transport ? ae3Transport : nil
         config.maxFPS = max(30, fps)
         config.zeehoFPS = fps
         config.videoCodec = .h264
@@ -1144,7 +1158,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         default: rotation = 0
         }
         config.zeehoPhoneInfo = ZeehoPhoneInfo(
-            package: Bundle.main.bundleIdentifier ?? "ZYNPG_JH",
+            package: Bundle.main.bundleIdentifier ?? "EvoPlay",
             versionCode: Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0,
             model: UIDevice.current.model,
             systemVersion: UIDevice.current.systemVersion,
@@ -1156,6 +1170,26 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     @objc private func toggleSettings() { revealSettings() }
+    @objc private func openOutputPreset() { showEvoPlayPage(.display, from: self) }
+
+    @objc private func enhancedPresetChanged() {
+        UserDefaults.zynpg.set(instrumentModel.selectedSegmentIndex, forKey: "enhancedInstrumentModel")
+        updateEnhancedRates()
+        updateIdleSummary()
+    }
+
+    @objc private func saveEnhancedAddress() {
+        UserDefaults.zynpg.set(ae3AddressField.text ?? "", forKey: "enhancedAE3Address")
+        updateIdleSummary()
+    }
+
+    private func updateEnhancedRates() {
+        let allows60 = !usesAE3Transport
+        if !allows60 && frameRateControl.selectedSegmentIndex == 0 {
+            frameRateControl.selectedSegmentIndex = 1
+        }
+        frameRateControl.setEnabled(allows60, forSegmentAt: 0)
+    }
 
     private func handlebarKeyConfigPage() -> HandlebarKeyConfigViewController {
         let controller = HandlebarKeyConfigViewController(keyMap: keyMapConfig)
@@ -1829,7 +1863,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             }
 
             DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
+                guard let self, self.engineActive else { return }
                 if !initialSSID.isEmpty, self.ssidField.text == initialSSID, let savedPassword {
                     self.passwordField.text = savedPassword
                     self.openNetworkSwitch.isOn = savedPassword.isEmpty
@@ -1913,7 +1947,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     private func beginAutoStartBackgroundTask() {
         guard autoStartBackgroundTask == .invalid else { return }
-        autoStartBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "ZYNPG_JH.BluetoothAutoStart") { [weak self] in
+        autoStartBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "EvoPlay.BluetoothAutoStart") { [weak self] in
             self?.endAutoStartBackgroundTask()
         }
     }
@@ -1951,7 +1985,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
 
         var config = ReceiverConfiguration(
-            name: "ZYNPG_JH",
+            name: "EvoPlay",
             address: local,
             ssid: "",
             password: "",
@@ -1992,6 +2026,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     private func startSession(autoTriggered: Bool, triggerReason: String?) {
+        guard engineActive else { return }
         if LANSimulator.isActive {
             startSimulatorSession(autoTriggered: autoTriggered, triggerReason: triggerReason)
             return
@@ -2019,7 +2054,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 if UIApplication.shared.applicationState != .active {
                     btAutoStartManager.postBackgroundWakeNotification(
                         title: "无法自动启动 CarPlay",
-                        body: "尚未绑定极核 Wi-Fi，请打开 ZYNPG_JH 扫码绑定"
+                        body: "尚未绑定极核 Wi-Fi，请打开 EvoPlay 扫码绑定"
                     )
                 }
             } else {
@@ -2037,7 +2072,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 if UIApplication.shared.applicationState != .active {
                     btAutoStartManager.postBackgroundWakeNotification(
                         title: "无法自动启动 CarPlay",
-                        body: "缺少极核 Wi-Fi 密码，请打开 ZYNPG_JH 设置"
+                        body: "缺少极核 Wi-Fi 密码，请打开 EvoPlay 设置"
                     )
                 }
             } else {
@@ -2072,11 +2107,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
 
         var config = ReceiverConfiguration(
-            name: "ZYNPG_JH",
+            name: "EvoPlay",
             address: address,
             ssid: simulator ? "" : (ssidField.text ?? ""),
             password: password,
-            wifiChannel: 36,
+            wifiChannel: WiFiPresetStore.lastBound()?.channel ?? 36,
             audioEnabled: false,
             deviceID: ReceiverConfiguration.persistentDeviceID()
         )
@@ -2145,8 +2180,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     private var localCarPlayAddress: String? {
         let boundSSID = (ssidField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !boundSSID.isEmpty,
-              let ip = ReceiverConfiguration.localIPv4Address(inSameSubnet24As: self.zeehoTargetAddress) else {
+        let candidate = usesAE3Transport ? ReceiverConfiguration.wifiIPv4Address()
+            : ReceiverConfiguration.localIPv4Address(inSameSubnet24As: zeehoTargetAddress)
+        guard !boundSSID.isEmpty, let ip = candidate else {
             return nil
         }
         if let detected = detectedCurrentSSID, !detected.isEmpty, detected != boundSSID {
@@ -2200,7 +2236,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             if autoTriggered {
                 self.lastAutoWakeTimeoutAt = ProcessInfo.processInfo.systemUptime
                 self.lastAutoWakeTriggerReason = triggerReason
-                self.log("自动等待极核 Wi-Fi 超时（45 秒），后续连入 \(Self.defaultZeehoAddress) 网段后将自动继续启动 CarPlay")
+                self.log("自动等待极核 Wi-Fi 超时（45 秒），后续连入 \(zeehoTargetAddress) 所在网络后将自动继续启动 CarPlay")
             }
             self.refreshConnectionSteps()
             self.setStatus("热点未连接", badge: "请在系统设置连入极核 Wi-Fi", tint: .systemRed, symbol: "wifi.slash", pulsing: false)
@@ -2381,6 +2417,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         reconnectWiFiButton.isEnabled = value && WiFiPresetStore.lastBound() != nil
         reconnectWiFiButton.isHidden = WiFiPresetStore.lastBound() == nil
         frameRateControl.isEnabled = value
+        instrumentModel.isEnabled = value
+        ae3AddressField.isEnabled = value
         iconSizeControl.isEnabled = value
     }
 
@@ -2634,7 +2672,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 SettingsSection(footer: editable ? "地址与开关只管推流目标，不影响上车时的极核热点绑定。" : "CarPlay 运行中，改动会在下次启动投屏时生效。", rows),
                 SettingsSection("怎么用", footer: nil, [
                     .guide("1. PC 打开 Soft_Tool", icon: ("1.circle.fill", .systemBlue),
-                           "勾选左侧「极核投屏模拟器（ZYNPG_JH）」，点「启动模拟终端」，记住顶栏显示的本机 IP。"),
+                           "勾选左侧「极核投屏模拟器」，点「启动模拟终端」，记住顶栏显示的本机 IP。"),
                     .guide("2. 手机与 PC 同一局域网", icon: ("2.circle.fill", .systemBlue),
                            "不需要绑极核热点；手机连同一个 Wi-Fi 即可，PC 防火墙需放行 \(LANSimulator.port)。"),
                     .guide("3. 这里填 PC 地址并启用", icon: ("3.circle.fill", .systemBlue),
@@ -2729,7 +2767,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 }
             }
         }
-        NSLog("[ZYNPG_JH] %@", message)
+        NSLog("[EvoPlay] %@", message)
     }
 }
 
@@ -2738,9 +2776,18 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 extension ReceiverViewController {
     fileprivate func configureSettingsControls() {
         let defaults = UserDefaults.zynpg
+        instrumentModel.selectedSegmentIndex = defaults.object(forKey: "enhancedInstrumentModel") as? Int ?? (ae3Transport == nil ? 1 : 0)
+        instrumentModel.setEnabled(ae3Transport != nil, forSegmentAt: 0)
+        instrumentModel.addTarget(self, action: #selector(enhancedPresetChanged), for: .valueChanged)
+        ae3AddressField.text = defaults.string(forKey: "enhancedAE3Address") ?? initialAE3Address
+        ae3AddressField.keyboardType = .decimalPad
+        ae3AddressField.addTarget(self, action: #selector(saveEnhancedAddress), for: .editingDidEnd)
+
+
 
         let savedFPS = defaults.object(forKey: "zeehoTargetFPS") as? Int ?? ZeehoOutput.defaultFPS
         frameRateControl.selectedSegmentIndex = ReceiverConfiguration.zeehoFPSOptions.firstIndex(of: savedFPS) ?? 0
+        updateEnhancedRates()
         let savedWidth = defaults.object(forKey: "widthPhysicalMM") as? Int ?? CarPlayInfo.defaultWidthPhysicalMM
         iconSizeControl.selectedSegmentIndex = ReceiverConfiguration.iconSizes.firstIndex { $0.widthMM == savedWidth } ?? 1
         [frameRateControl, iconSizeControl].forEach {
@@ -2885,12 +2932,12 @@ extension ReceiverViewController {
                         self.audioRouteManager.snapshot.summaryText
                     }) { [unowned self] in self.audioRoutePage() }
                 ]),
-                SettingsSection("仪表画面", footer: editingLockedFooter ?? "以 1024×600 H.264 默认直连 \(Self.defaultZeehoAddress) 推流并开启把件旋钮控制；锁屏或后台依赖静音音频与蓝牙后台模式自动保活，请确认系统「锁定时允许 CarPlay」已打开。", [
+                SettingsSection("仪表画面", footer: editingLockedFooter ?? "按所选仪表通过 H.264 投屏；锁屏或后台依赖静音音频与蓝牙后台模式自动保活，请确认系统「锁定时允许 CarPlay」已打开。", [
                     .control("投屏帧率", icon: ("gauge.with.dots.needle.67percent", .systemGreen), frameRateControl),
                     .control("CarPlay 图标大小", icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl),
                     .control("CarPlay 外观", icon: ("circle.lefthalf.filled", .systemBlue), appearanceControl)
                 ]),
-                SettingsSection("调试（默认关闭）", footer: "「局域网投屏模拟器」打开后，1024×600 画面推到同一局域网的 PC（Soft_Tool 勾选「极核投屏模拟器」并启动），不需要极核仪表和极核热点，用来调试应用市场与 WorkBuddy；关闭时仍直连 \(Self.defaultZeehoAddress)。", [
+                SettingsSection("调试（默认关闭）", footer: "「局域网投屏模拟器」打开后，1024×600 画面推到同一局域网的 PC（Soft_Tool 勾选「极核投屏模拟器」并启动），不需要极核仪表和极核热点，用来调试应用市场与 WorkBuddy；关闭后恢复实车仪表。", [
                     .control("局域网投屏模拟器", icon: ("desktopcomputer", .systemIndigo), lanSimulatorSwitch),
                     .page("模拟器地址", icon: ("network", .systemTeal), detail: {
                         LANSimulator.isActive ? "\(LANSimulator.host):\(LANSimulator.port) · 已启用"
@@ -3345,7 +3392,7 @@ extension ReceiverViewController {
             }
 
             let shortcutGuide = """
-            【ZYNPG_JH 蓝牙全自动 CarPlay 配置步骤】
+            【EvoPlay 蓝牙全自动 CarPlay 配置步骤】
             1. 打开苹果「快捷指令」App → 底部切换「自动化」→ 右上角「+」；
             2. 选择「蓝牙」→ 选中您的极核仪表蓝牙 → 勾选「已连接」与「立即运行」；
             3. 下一步添加 App 操作「启动极核 CarPlay」（或「打开 URL：zynpgjh://start」）。
@@ -3742,7 +3789,19 @@ public final class ZYNPGSession {
     public var controller: UIViewController { receiver }
     public var canChangeEngine: Bool { receiver.canLeaveEngine }
 
-    public init() {}
+    public init(ae3Address: String, transport: @escaping InstrumentTransportFactory) {
+        receiver.initialAE3Address = ae3Address
+        receiver.ae3Transport = transport
+    }
+
+    public static func importWiFiIfNeeded(ssid: String, password: String?, channel: UInt8, isOpen: Bool) {
+        guard WiFiPresetStore.lastBound() == nil, WiFiPresetStore.selected() == nil, !ssid.isEmpty else { return }
+        if let password {
+            do { try WiFiCredentials.save(password, for: ssid) }
+            catch { return }
+        }
+        WiFiPresetStore.upsert(ssid: ssid, channel: channel, isOpen: isOpen)
+    }
 
     public static func activate() {
         AppAutoStartCoordinator.shared.bootstrapOnLaunch()
@@ -3817,7 +3876,11 @@ extension ReceiverViewController {
         switch page {
         case .display:
             target = self.page("仪表布局") { [unowned self] in
-                [SettingsSection("显示", [
+                var output: [SettingsRow] = [.control("输出目标", icon: ("display", .systemBlue), self.instrumentModel)]
+                if self.instrumentModel.selectedSegmentIndex == 0 {
+                    output.append(.field("仪表 IP 地址", self.ae3AddressField, placeholder: self.initialAE3Address))
+                }
+                return [SettingsSection("输出预设", footer: self.editingLockedFooter, output), SettingsSection("显示", [
                     .control("仪表显示模式", icon: ("gauge.with.dots.needle.67percent", .systemIndigo), self.ultraModeControl),
                     .control("投屏帧率", icon: ("speedometer", .systemGreen), self.frameRateControl),
                     .control("CarPlay 图标大小", icon: ("square.grid.2x2.fill", .systemPurple), self.iconSizeControl)

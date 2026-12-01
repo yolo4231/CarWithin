@@ -54,19 +54,19 @@ enum CarPlayInfo {
         let modes: [String: Any] = ["resources": resources, "appStates": [
             ["appStateID": 2, "state": false], ["appStateID": 1, "speechMode": -1], ["appStateID": 3, "state": false]]]
         let hidDevices = [
-            hidDevice(HID.knob, name: "ZYNPG_JH 旋钮", descriptor: knobDescriptor),
-            hidDevice(HID.media, name: "ZYNPG_JH 多媒体键", descriptor: mediaDescriptor),
-            hidDevice(HID.telephony, name: "ZYNPG_JH 电话键", descriptor: telephonyDescriptor)
+            hidDevice(HID.knob, name: "EvoPlay 旋钮", descriptor: knobDescriptor),
+            hidDevice(HID.media, name: "EvoPlay 多媒体键", descriptor: mediaDescriptor),
+            hidDevice(HID.telephony, name: "EvoPlay 电话键", descriptor: telephonyDescriptor)
         ]
         var displays: [[String: Any]] = [display]
         var extendedFeatures = ["vocoderInfo", "enhancedRequestCarUI"]
         if config.altScreenEnabled {
             var altSafe = area
-            if config.width == 1024 && config.height == 600 {
+            if config.width == 1024 && (config.height == 600 || config.height == 480) {
                 altSafe["originXPixels"] = 256
-                altSafe["originYPixels"] = 60
+                altSafe["originYPixels"] = config.height * 60 / 600
                 altSafe["widthPixels"] = 512
-                altSafe["heightPixels"] = 476
+                altSafe["heightPixels"] = config.height * 476 / 600
             }
             var altView = area
             altView["safeArea"] = altSafe
@@ -98,7 +98,7 @@ enum CarPlayInfo {
             extendedFeatures.append("altScreen")
         }
         var info: [String: Any] = ["sourceVersion": "509.11", "features": NSNumber(value: features(audio: config.audioEnabled)), "statusFlags": 4,
-            "model": "ZYNPG_JH1,1", "manufacturer": "ZYNPG_JH", "deviceID": config.deviceID,
+            "model": "EvoPlay1,1", "manufacturer": "EvoPlay", "deviceID": config.deviceID,
             "bluetoothIDs": [config.deviceID], "name": config.name, "rightHandDrive": config.rightHandDrive,
             "keepAliveLowPower": false, "keepAliveSendStatsAsBody": false, "modes": modes,
             "extendedFeatures": extendedFeatures,

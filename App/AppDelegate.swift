@@ -28,8 +28,8 @@ private enum ProjectionEngine: String, CaseIterable {
 
     var name: String {
         switch self {
-        case .evoplay: return "EvoPlay"
-        case .zynpg: return "ZYNPG_JH 增强"
+        case .evoplay: return "经典投屏"
+        case .zynpg: return "增强仪表"
         }
     }
 }
@@ -70,8 +70,19 @@ private final class EvoPlayTabs: UITabBarController {
             evoplay = receiver
             cast = receiver
         case .zynpg:
+            if let preset = WiFiPresetStore.selected() {
+                ZYNPGSession.importWiFiIfNeeded(ssid: preset.ssid, password: try? WiFiCredentials.password(for: preset.ssid),
+                                                 channel: preset.channel, isOpen: preset.isOpen)
+            }
             ZYNPGSession.activate()
-            let session = ZYNPGSession()
+            let address = UserDefaults.standard.string(forKey: "zeehoAE3ProAddress")?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let session = ZYNPGSession(ae3Address: address.flatMap { $0.isEmpty ? nil : $0 } ?? "192.168.0.1") {
+                local, instrument, phone, log in
+                let device = TailingPhoneInfo(package: phone.package, versionCode: phone.versionCode, model: phone.model,
+                                              systemVersion: phone.systemVersion, width: phone.width,
+                                              height: phone.height, rotation: phone.rotation)
+                return TailingConnection(localIP: local, targetIP: instrument, profile: .zeehoAE3Pro, phone: device, log: log)
+            }
             enhanced = session
             cast = session.controller
         }
@@ -115,7 +126,7 @@ private final class EvoPlayTabs: UITabBarController {
     }
 
     private func showEnginePicker(from presenter: UIViewController) {
-        let alert = UIAlertController(title: "投屏方案", message: "EvoPlay 支持 AE3 Pro 5 寸及其他输出。ZYNPG_JH 增强用于支持融合仪表的极核 6.2 寸。", preferredStyle: .alert)
+        let alert = UIAlertController(title: "投屏方案", message: "AE3 Pro 5 寸可选经典投屏或增强仪表。增强仪表提供融合显示、副屏地图、OBD 和蓝牙自动启停。", preferredStyle: .alert)
         for option in ProjectionEngine.allCases {
             let title = option.name + (engine == option ? " ✓" : "")
             alert.addAction(UIAlertAction(title: title, style: .default) { [weak self, weak presenter] _ in
@@ -193,7 +204,7 @@ private final class EvoPlayTabs: UITabBarController {
             enhanced.show(page, from: presenter)
             return
         }
-        let alert = UIAlertController(title: "需要极核增强方案", message: "适用于支持此功能的极核 6.2 寸仪表。AE3 Pro 5 寸请继续使用 EvoPlay。", preferredStyle: .alert)
+        let alert = UIAlertController(title: "切换到增强仪表", message: "在增强仪表方案中可为 AE3 Pro 5 寸使用这项功能。", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "选择投屏方案", style: .default) { [weak self, weak presenter] _ in
             if let presenter { self?.showEnginePicker(from: presenter) }
         })

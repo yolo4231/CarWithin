@@ -103,7 +103,7 @@ final class ZeehoConnection: @unchecked Sendable {
         // 但应答是 16 个 0 字节；收到这种应答说明 PC 上没切到极核模式。
         if reply.payload.isEmpty || reply.payload.allSatisfy({ $0 == 0 }) {
             throw ZeehoError.protocolFailure(
-                "Soft_Tool 现在是 Soft_Motor 投屏模式（回的是 16 个 0）。请勾选左侧「极核投屏模拟器（ZYNPG_JH）」后重新点「启动模拟终端」；"
+                "Soft_Tool 现在是 Soft_Motor 投屏模式（回的是 16 个 0）。请勾选左侧「极核投屏模拟器」后重新点「启动模拟终端」；"
                 + "若已经勾了，说明 10930 还被另一个旧的 soft_tool.exe 占着，请把它们全部关掉再启动")
         }
         // 实车回 {"status":true}；PC 模拟器（Soft_Tool）也回同样的 JSON。
@@ -142,11 +142,11 @@ final class ZeehoConnection: @unchecked Sendable {
                 return ZeehoError.protocolFailure(
                     "连不上 \(targetIP):\(ports.announcement)（3 秒超时，SYN 没有应答）。"
                     + "说明 PC 上 10930 没人监听：Soft_Tool 还没点「启动模拟终端」，或点了但停在 Soft_Motor/已停止。"
-                    + "请确认 Soft_Tool 顶栏是「运行中：极核模拟器 · ZYNPG_JH」")
+                    + "请确认 Soft_Tool 顶栏是「运行中：极核模拟器」")
             case .system(_, 61):
                 return ZeehoError.protocolFailure(
                     "PC 的 \(targetIP):\(ports.announcement) 拒绝连接：端口没有监听。"
-                    + "回 Soft_Tool 点「启动模拟终端」，顶栏要显示「运行中：极核模拟器 · ZYNPG_JH」")
+                    + "回 Soft_Tool 点「启动模拟终端」，顶栏要显示「运行中：极核模拟器」")
             case .channel(_, let inner):
                 return connectFailure(inner)
             default:
@@ -165,7 +165,7 @@ final class ZeehoConnection: @unchecked Sendable {
         case .closed:
             return ZeehoError.protocolFailure(
                 "PC 在回探针之前就把连接断了（\(targetIP):\(ports.announcement) 没有 ACK）。"
-                + "这说明 10930 上跑的不是极核模拟器：请关掉所有 soft_tool.exe，重新启动时先勾左侧「极核投屏模拟器（ZYNPG_JH）」再点「启动模拟终端」")
+                + "这说明 10930 上跑的不是极核模拟器：请关掉所有 soft_tool.exe，重新启动时先勾左侧「极核投屏模拟器」再点「启动模拟终端」")
         case .timeout:
             return ZeehoError.protocolFailure(
                 "3 秒内没等到探针应答（\(targetIP):\(ports.announcement)）。"

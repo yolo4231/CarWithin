@@ -3,7 +3,7 @@ import AVFoundation
 import UIKit
 #endif
 
-/// Keeps ZYNPG_JH running after the user leaves the app or locks the phone.
+/// Keeps EvoPlay running after the user leaves the app or locks the phone.
 /// All AVAudioSession / AVAudioPlayer operations run on a dedicated background queue so
 /// synchronous CoreAudio IPC never freezes the main thread.
 final class BackgroundKeepAlive: @unchecked Sendable {
@@ -164,7 +164,7 @@ final class BackgroundKeepAlive: @unchecked Sendable {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.isRunning, self.interruptionTask == .invalid else { return }
             var task: UIBackgroundTaskIdentifier = .invalid
-            task = UIApplication.shared.beginBackgroundTask(withName: "ZYNPG_JH.KeepAliveBridge") { [weak self] in
+            task = UIApplication.shared.beginBackgroundTask(withName: "EvoPlay.KeepAliveBridge") { [weak self] in
                 guard let self else { return }
                 if self.interruptionTask == task { self.interruptionTask = .invalid }
                 UIApplication.shared.endBackgroundTask(task)

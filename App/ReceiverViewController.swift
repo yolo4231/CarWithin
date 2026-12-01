@@ -186,7 +186,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
     private let headUnitOutput = ReceiverViewController.makeOutputMenu()
     private let homeOutput = ReceiverViewController.makeOutputMenu()
-    private let zeehoImplementation = ChoiceMenu(items: ["EvoPlay · 1024×480", "ZYNPG_JH · 1024×600"])
+    private let zeehoImplementation = ChoiceMenu(items: ["兼容模式 · 1024×480", "全屏模式 · 1024×600"])
     private let ae3OutputRate = ChoiceMenu(items: ["25 FPS", "30 FPS"])
     private let zynpgOutputRate = ChoiceMenu(items: ["25 FPS", "30 FPS", "60 FPS"])
     private let castPreview = CastPreviewView()
@@ -1148,7 +1148,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             case .landscapeRight: rotation = 3
             default: rotation = 0
             }
-            config.tailingPhoneInfo = TailingPhoneInfo(package: Bundle.main.bundleIdentifier ?? "CarWithin",
+            config.tailingPhoneInfo = TailingPhoneInfo(package: Bundle.main.bundleIdentifier ?? "EvoPlay",
                 versionCode: Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0,
                 model: UIDevice.current.model, systemVersion: UIDevice.current.systemVersion,
                 width: Int(screen.bounds.width * screen.scale), height: Int(screen.bounds.height * screen.scale), rotation: rotation)
@@ -1399,7 +1399,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         transportProbeButton.isEnabled = false
         transportProbe.stop()
         do {
-            let identifier = "CarWithin-Transport-Probe-\(UUID().uuidString)"
+            let identifier = "EvoPlay-Transport-Probe-\(UUID().uuidString)"
             try transportProbe.start(withIdentifier: identifier, transportType: 2)
             statusLabel.text = "本机传输能力可用"
             log("CoreAccessories 已创建并发布 protocol-4 iAP2 endpoint")
@@ -2153,7 +2153,7 @@ extension ReceiverViewController {
     func showVersionHistory(from source: UIViewController? = nil) {
         let presenter = settingsNavigation ?? source ?? self
         guard presenter.presentedViewController == nil else { return }
-        let history = ReleaseHistoryView(installed: installedAppVersion, canDownload: { false })
+        let history = ReleaseHistoryView(installed: installedAppVersion)
         let controller = UIHostingController(rootView: ReleaseHistorySheet(history: history))
         controller.modalPresentationStyle = .pageSheet
         controller.sheetPresentationController?.detents = [.large()]
@@ -2574,7 +2574,7 @@ extension ReceiverViewController {
                     rows.append(.page("车把按键", icon: ("gamecontroller.fill", .systemBlue)) { [unowned self] in self.zeehoKeyPage() })
                 }
                 rows.append(.note(zeehoStatus))
-                details = [SettingsSection("极核 AE4 MAX2+ 6.2 寸", footer: "先退出其他投屏，在仪表上打开投屏。ZYNPG_JH 的 1024×600 输出及车把按键需在对应硬件上验证。", rows)]
+                details = [SettingsSection("极核 AE4 MAX2+ 6.2 寸", footer: "先退出其他投屏，在仪表上打开投屏。全屏模式的 1024×600 输出及车把按键需在对应硬件上验证。", rows)]
             case .zeehoAE3Pro:
                 details = [SettingsSection("极核 AE3 Pro 5 寸", footer: "让 iPhone 加入仪表 Wi-Fi，退出原厂投屏，在仪表重新打开投屏后启动 CarPlay。画面尺寸由仪表协商，声音由 iPhone 或蓝牙输出。", [
                     .field("仪表 IP 地址", zeehoAE3ProAddressField, placeholder: "192.168.0.1"),
@@ -2610,7 +2610,7 @@ extension ReceiverViewController {
                 }, for: .valueChanged)
                 return .control(label, choice)
             }
-            return [SettingsSection(footer: "下次启动 ZYNPG_JH 投屏方案时生效。", rows)]
+            return [SettingsSection(footer: "下次启动 6.2 寸全屏模式时生效。", rows)]
         }
     }
 
@@ -2889,7 +2889,7 @@ extension ReceiverViewController {
         page("关于") { [unowned self] in
             [
                 SettingsSection([.view(self.aboutIdentityCard())]),
-                SettingsSection(footer: "基于 CarWithin · Copyright © 2026 xmz28", [
+                SettingsSection([
                     .action("版本记录", icon: ("clock.arrow.circlepath", .systemPurple)) { [unowned self] in
                         self.showVersionHistory()
                     }

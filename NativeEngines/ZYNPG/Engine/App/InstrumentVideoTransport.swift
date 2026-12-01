@@ -16,6 +16,8 @@ public typealias InstrumentTransportFactory = @Sendable (
 ) -> any InstrumentVideoTransport
 
 public struct ExternalProjectionPreset: Sendable {
+    public enum WebMode: Sendable { case browser, airPlay }
+
     public typealias Factory = @Sendable (String, String?, Int, ZeehoPhoneInfo, @escaping (String) -> Void) -> any InstrumentVideoTransport
 
     public let width: Int
@@ -25,11 +27,12 @@ public struct ExternalProjectionPreset: Sendable {
     public let defaultAddress: String
     public let frameRateKey: String
     public let requiresInstrumentWiFi: Bool
+    let webMode: WebMode?
     let touchDescriptor: Data?
     let factory: Factory
 
     public init(width: Int, height: Int, defaultFPS: Int, addressKey: String?, defaultAddress: String = "",
-                frameRateKey: String, requiresInstrumentWiFi: Bool, touchDescriptor: Data? = nil, factory: @escaping Factory) {
+                frameRateKey: String, requiresInstrumentWiFi: Bool, webMode: WebMode? = nil, touchDescriptor: Data? = nil, factory: @escaping Factory) {
         self.width = width
         self.height = height
         self.defaultFPS = defaultFPS
@@ -37,6 +40,7 @@ public struct ExternalProjectionPreset: Sendable {
         self.defaultAddress = defaultAddress
         self.frameRateKey = frameRateKey
         self.requiresInstrumentWiFi = requiresInstrumentWiFi
+        self.webMode = webMode
         self.touchDescriptor = touchDescriptor
         self.factory = factory
     }

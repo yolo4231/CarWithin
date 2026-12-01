@@ -21,6 +21,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var needsInstrumentWiFi: Bool { externalPreset?.requiresInstrumentWiFi ?? true }
     private var frameRateKey: String { externalPreset?.frameRateKey ?? (isAE3Preset ? "instrumentFPS.6" : "instrumentFPS.5") }
     private let instrumentAddressField = UITextField()
+    private let browserEnabled = UISwitch()
+    private let outputPortField = UITextField()
+    private let secureOutputPortField = UITextField()
     fileprivate var ae3Transport: InstrumentTransportFactory?
     private let initialInstrumentAddress = LANSimulator.defaultZeehoAddress
     private var usesAE3Transport: Bool {
@@ -1172,6 +1175,26 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         else { showEvoPlayPage(.display, from: self) }
     }
 
+    @objc private func saveWebOutput() {
+        let shared = UserDefaults.standard
+        if externalPreset?.webMode == .browser { shared.set(browserEnabled.isOn, forKey: "videoOutputEnabled") }
+        if let value = UInt16(outputPortField.text ?? ""), value > 0 {
+            shared.set(Int(value), forKey: "videoOutputPort")
+        } else {
+            outputPortField.text = String(shared.object(forKey: "videoOutputPort") as? Int ?? 9888)
+        }
+        if externalPreset?.webMode == .browser {
+            let text = secureOutputPortField.text ?? ""
+            if text.isEmpty {
+                shared.removeObject(forKey: "secureVideoOutputPort")
+            } else if let value = UInt16(text), value > 0, value != UInt16(outputPortField.text ?? "") {
+                shared.set(Int(value), forKey: "secureVideoOutputPort")
+            } else {
+                secureOutputPortField.text = (shared.object(forKey: "secureVideoOutputPort") as? Int).map(String.init)
+            }
+        }
+    }
+
     @objc private func saveEnhancedAddress() {
         if let addressKey { UserDefaults.standard.set(instrumentAddressField.text ?? "", forKey: addressKey) }
         updateIdleSummary()
@@ -1361,6 +1384,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     private func triggerSilentHotspotJoinIfConfigured() {
+        guard needsInstrumentWiFi else { return }
         guard !LANSimulator.isActive else {
             log("局域网投屏模拟器：跳过自动加入极核热点（WiFi 绑定），保持当前局域网")
             return
@@ -1801,6 +1825,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             startSimulatorSession(autoTriggered: autoTriggered, triggerReason: triggerReason)
             return
         }
+        if externalPreset?.webMode == .browser && !browserEnabled.isOn {
+            setStatus("浏览器接收页已关闭", badge: "在输出预设中开启", tint: .systemOrange,
+                      symbol: "globe", pulsing: false)
+            return
+        }
         if !restartingAutomatically { networkRestartCount = 0 }
         failedAtStepIndex = nil
         failureBadgeText = nil
@@ -2188,6 +2217,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         reconnectWiFiButton.isHidden = WiFiPresetStore.lastBound() == nil
         frameRateControl.isEnabled = value
         instrumentAddressField.isEnabled = value
+        browserEnabled.isEnabled = value
+        outputPortField.isEnabled = value
+        secureOutputPortField.isEnabled = value
         iconSizeControl.isEnabled = value
     }
 
@@ -2549,6 +2581,19 @@ extension ReceiverViewController {
 
 
 
+        if externalPreset?.webMode != nil {
+            let shared = UserDefaults.standard
+            browserEnabled.isOn = shared.object(forKey: "videoOutputEnabled") as? Bool ?? true
+            let webPort = shared.object(forKey: "videoOutputPort") as? Int ?? 9888
+            outputPortField.text = String(webPort)
+            secureOutputPortField.text = (shared.object(forKey: "secureVideoOutputPort") as? Int).map(String.init)
+            secureOutputPortField.placeholder = "自动"
+            browserEnabled.addTarget(self, action: #selector(saveWebOutput), for: .valueChanged)
+            for field in [outputPortField, secureOutputPortField] {
+                field.keyboardType = .numberPad
+                field.addTarget(self, action: #selector(saveWebOutput), for: .editingDidEnd)
+            }
+        }
         let savedFPS = UserDefaults.standard.object(forKey: frameRateKey) as? Int ?? 0
         frameRateControl.selectedSegmentIndex = ProjectionFrameRates.index(for: savedFPS)
         let savedWidth = defaults.object(forKey: "widthPhysicalMM") as? Int ?? CarPlayInfo.defaultWidthPhysicalMM
@@ -3610,6 +3655,13 @@ extension ReceiverViewController {
                 var output: [SettingsRow] = [.info("输出目标", self.outputTitle)]
                 if self.addressKey != nil {
                     output.append(.field("目标 IP 地址", self.instrumentAddressField, placeholder: self.defaultOutputAddress))
+                }
+                if let mode = self.externalPreset?.webMode {
+                    if mode == .browser {
+                        output.append(.control("局域网接收页", icon: ("globe", .systemBlue), self.browserEnabled))
+                    }
+                    output.append(.field(mode == .browser ? "HTTP 端口" : "AirPlay 端口", self.outputPortField))
+                    if mode == .browser { output.append(.field("HTTPS 端口", self.secureOutputPortField)) }
                 }
                 return [SettingsSection("输出预设", footer: self.editingLockedFooter, output), SettingsSection("显示", [
                     .control("仪表显示模式", icon: ("gauge.with.dots.needle.67percent", .systemIndigo), self.ultraModeControl),

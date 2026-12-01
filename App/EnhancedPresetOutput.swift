@@ -76,6 +76,9 @@ private final class EnhancedPresetTransport: InstrumentVideoTransport, @unchecke
 
     private func startBrowser() throws {
         let settings = UserDefaults.standard
+        if target == .browser, settings.object(forKey: "videoOutputEnabled") as? Bool == false {
+            throw ConfigurationError("请在输出预设中启用浏览器接收页")
+        }
         let portValue = settings.object(forKey: "videoOutputPort") as? Int ?? 9888
         guard let port = UInt16(exactly: portValue), port > 0 else { throw ConfigurationError("输出端口无效") }
         let server = VideoOutputServer()
@@ -291,7 +294,8 @@ extension HeadUnitOutput {
             ExternalProjectionPreset(width: size.width, height: size.height, defaultFPS: defaultFPS,
                                      addressKey: addressKey, defaultAddress: defaultAddress,
                                      frameRateKey: usesInstrumentWiFi ? "instrumentFPS.\(rawValue)" : "displayMaxFPS",
-                                     requiresInstrumentWiFi: usesInstrumentWiFi, touchDescriptor: descriptor) { [weak panel] source, destination, fps, phone, log in
+                                     requiresInstrumentWiFi: usesInstrumentWiFi, webMode: target == .browser ? .browser : target == .airPlay ? .airPlay : nil,
+                                     touchDescriptor: descriptor) { [weak panel] source, destination, fps, phone, log in
                 let generation = UUID()
                 DispatchQueue.main.async { [weak panel] in panel?.begin(generation: generation) }
                 let device = TailingPhoneInfo(package: phone.package, versionCode: phone.versionCode, model: phone.model,

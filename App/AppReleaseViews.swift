@@ -8,6 +8,10 @@ struct ReleaseHistoryView: View {
     }
 
     private static let evoPlayReleases = [
+        EvoPlayRelease(version: "1.2.14", notes: """
+            - 「Wi-Fi 与预设」直接列出已保存的 Wi-Fi，点按即可切换并查看当前使用的预设。
+            - 在同一页添加、编辑或扫描仪表 Wi-Fi 预设。
+            """),
         EvoPlayRelease(version: "1.2.13", notes: """
             - 从 CarPlay 画面内起手的滑动只操作 CarPlay，从画面外起手则滚动投屏页。
             - 切换全屏时释放上一段触控，减少残留手势造成的误触。

@@ -422,7 +422,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         wifi.contentInsets = .init(top: 12, leading: 0, bottom: 12, trailing: 0)
         wifiButton.configuration = wifi
         wifiButton.contentHorizontalAlignment = .leading
-        wifiButton.addAction(UIAction { [weak self] _ in self?.revealSettings(wifi: true) }, for: .touchUpInside)
+        wifiButton.addAction(UIAction { [weak self] _ in self?.revealSettings(wifi: .presets) }, for: .touchUpInside)
         networkSummary.font = .preferredFont(forTextStyle: .caption1)
         networkSummary.textColor = .secondaryLabel
         networkSummary.numberOfLines = 0
@@ -1545,7 +1545,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
         guard !needsNetworkDetails || openNetworkSwitch.isOn || !(passwordField.text ?? "").isEmpty else {
             statusLabel.text = "请输入 Wi-Fi 密码；开放网络请选择“无密码”。"
-            revealSettings(wifi: true); return
+            revealSettings(wifi: .editor); return
         }
         let password = !needsNetworkDetails || openNetworkSwitch.isOn ? "" : (passwordField.text ?? "")
         if modeControl.selectedSegmentIndex == 2 {
@@ -1619,7 +1619,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         do { try config.validate(requiresWiFiCredentials: needsNetworkDetails) } catch {
             statusLabel.text = error.localizedDescription
             log("无法启动：\(error.localizedDescription)")
-            revealSettings(wifi: config.ssid.isEmpty)
+            revealSettings(wifi: config.ssid.isEmpty ? .editor : nil)
             return
         }
         guard saveSettings(config) else { return }
@@ -2115,14 +2115,23 @@ extension ReceiverViewController {
         UserDefaults.standard.set(nameField.text ?? "EvoPlay", forKey: "receiverName")
     }
 
+    enum WiFiSettingsDestination { case presets, editor }
+
+    private func wifiSettingsPage(_ destination: WiFiSettingsDestination) -> SettingsPageController {
+        switch destination {
+        case .presets: presetsPage()
+        case .editor: wifiForm(adding: false)
+        }
+    }
+
     /// Shows settings and, when needed, takes the user to the relevant connection settings.
-    func revealSettings(wifi: Bool = false, output: Bool = false, mfi: Bool = false, from presenter: UIViewController? = nil) {
+    func revealSettings(wifi: WiFiSettingsDestination? = nil, output: Bool = false, mfi: Bool = false, from presenter: UIViewController? = nil) {
         loadViewIfNeeded()
         view.endEditing(true)
         if let navigation = settingsNavigation {
-            if wifi, activeWiFiForm == nil {
+            if let wifi, activeWiFiForm == nil {
                 navigation.popToRootViewController(animated: false)
-                navigation.pushViewController(wifiPage(), animated: true)
+                navigation.pushViewController(wifiSettingsPage(wifi), animated: true)
             } else if output {
                 navigation.popToRootViewController(animated: false)
                 navigation.pushViewController(headUnitPage(), animated: true)
@@ -2140,7 +2149,7 @@ extension ReceiverViewController {
             self?.settingsNavigation?.dismiss(animated: true) { self?.settingsDismissed() }
         })
         navigation.presentationController?.delegate = self
-        if wifi { navigation.pushViewController(wifiPage(), animated: false) }
+        if let wifi { navigation.pushViewController(wifiSettingsPage(wifi), animated: false) }
         if output { navigation.pushViewController(headUnitPage(), animated: false) }
         if mfi { navigation.pushViewController(mfiPage(), animated: false) }
         settingsNavigation = navigation
@@ -2486,8 +2495,6 @@ extension ReceiverViewController {
 
     // MARK: Wi-Fi
 
-    fileprivate func wifiPage() -> SettingsPageController { wifiForm(adding: false) }
-
     private func scanInstrumentWiFi() {
         guard !running, !waitingForNetwork, let presenter = settingsNavigation,
               presenter.presentedViewController == nil else { return }
@@ -2572,20 +2579,21 @@ extension ReceiverViewController {
 
     /// Select, edit or remove a saved Wi-Fi preset.
     fileprivate func presetsPage() -> SettingsPageController {
-        page("Wi-Fi 预设") { [unowned self] in
+        page("Wi-Fi 与预设") { [unowned self] in
             let presets = WiFiPresetStore.presets()
-            let editable = !running && !waitingForNetwork
-            guard !presets.isEmpty else {
-                return [SettingsSection(footer: editable ? "添加预设后，切换网络时可直接选用。" : editingLockedFooter, editable ? [
-                    .page("添加 Wi-Fi", icon: ("plus", .systemBlue)) { [unowned self] in self.wifiForm(adding: true) }
-                ] : [])]
-            }
+            let editable = canChangeOutput
+            let current = WiFiPresetStore.selected()?.ssid
             let rows = presets.map { preset in
-                var row = SettingsRow.action(preset.ssid) { [unowned self] in if editable { self.applyWiFiPreset(preset) } }
-                if preset.isOpen { row.subtitle = { "开放网络" } }
-                row.checked = { WiFiPresetStore.selected()?.ssid == preset.ssid }
+                var row = SettingsRow.info(preset.ssid, preset.ssid == current ? "当前使用" : "")
+                row.checked = { preset.ssid == current }
+                row.subtitle = { preset.isOpen ? "开放网络 · 信道 \(preset.channel)" : "信道 \(preset.channel)" }
+                guard editable else { return row }
+                row.kind = .action { [unowned self] in
+                    guard self.canChangeOutput else { return }
+                    self.applyWiFiPreset(preset)
+                }
                 row.onDelete = { [unowned self] in
-                    guard !self.running else { return }
+                    guard self.canChangeOutput else { return }
                     do { try WiFiCredentials.forget(preset.ssid) }
                     catch { self.alert("删除失败", "无法删除保存的密码，请重试。"); return }
                     WiFiPresetStore.remove(preset.ssid)
@@ -2598,12 +2606,21 @@ extension ReceiverViewController {
                         }
                     }
                 }
-                if !editable { row.onDelete = nil }
                 return row
             }
-            var sections = [SettingsSection(footer: editable ? "轻点选用，左滑后确认删除。" : editingLockedFooter, rows)]
+            let footer = editable ? "点按切换 EvoPlay 使用的预设。iPhone 的 Wi-Fi 连接在系统设置中切换。"
+                : "停止投屏或取消当前连接后，即可切换 Wi-Fi 预设。"
+            let savedRows = rows.isEmpty ? [.info("暂无 Wi-Fi 预设", "")] : rows
+            var sections = [SettingsSection("已保存的 Wi-Fi", footer: footer, savedRows)]
             if editable {
-                sections.append(SettingsSection([.page("编辑当前预设", icon: ("pencil", .systemBlue)) { [unowned self] in self.wifiPage() }]))
+                var actions: [SettingsRow] = [
+                    .page("添加 Wi-Fi", icon: ("plus", .systemBlue)) { [unowned self] in self.wifiForm(adding: true) },
+                    .action("扫描仪表 Wi-Fi 二维码", icon: ("qrcode.viewfinder", .systemBlue)) { [unowned self] in self.scanInstrumentWiFi() }
+                ]
+                if current != nil {
+                    actions.insert(.page("编辑当前预设", icon: ("pencil", .systemBlue)) { [unowned self] in self.wifiForm(adding: false) }, at: 0)
+                }
+                sections.append(SettingsSection(actions))
             }
             return sections
         }

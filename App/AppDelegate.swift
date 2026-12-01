@@ -170,7 +170,7 @@ private final class EvoPlayTabs: UITabBarController {
             sections: [
                 .init(title: "连接与输出", rows: [
                     .init("Wi-Fi 与预设", "wifi", value: { $0.wifiPreset }) { [weak self] page in
-                        self?.receiver.revealSettings(wifi: true, from: page)
+                        self?.receiver.revealSettings(wifi: .presets, from: page)
                     },
                     .init("输出预设", "slider.horizontal.3", value: { "\($0.target) · \($0.frameRate)" }) { [weak self] page in
                         self?.showOutputPresets(from: page)

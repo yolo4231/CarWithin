@@ -8,6 +8,10 @@ struct ReleaseHistoryView: View {
     }
 
     private static let evoPlayReleases = [
+        EvoPlayRelease(version: "1.2.10", notes: """
+            - 经典投屏可读取增强仪表已保存的 MFi 身份。
+            - 融合地图仪表修复切换显示模式后的副屏解码恢复，并独立检查副屏画面。
+            """),
         EvoPlayRelease(version: "1.2.9", notes: """
             - 增强仪表逐帧释放解码、合成和编码的临时对象，并复用缩放画面的缓冲区，降低连续投屏的内存占用。
             """),

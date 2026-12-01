@@ -65,8 +65,9 @@ final class NativeReceiver {
     private var altKeyframeAttempts = 0
     private var altKeyframeReason = ""
     private var altLastFrameArrival: Double?
+    private var altHealthTimer: DispatchSourceTimer?
     private var altLastKeepaliveProbe = -Double.infinity
-    private var altLastHealthCheck = -Double.infinity
+    private var altLastUIRebuild = -Double.infinity
     private var fusionEnteredAt: Double?
     private var nightMode: Bool?
     private var generation = UUID()
@@ -135,6 +136,7 @@ final class NativeReceiver {
             // 真机模式才会建立 RTSP 监听并走 MFi / iAP2 配件认证。
             do { self.airPlayIdentity = try AirPlayCredentials() }
             catch { self.fail("AirPlay 身份创建失败：\(error.localizedDescription)"); return }
+            if configuration.altScreenEnabled { self.startAltHealthTimer() }
             self.listen(configuration: configuration, identity: identity, port: configuration.port, onReady: listening)
         }
     }
@@ -462,9 +464,17 @@ final class NativeReceiver {
         log("副屏关键帧已到达（\(ms) ms，\(altKeyframeAttempts) 次请求）")
     }
 
+    private func startAltHealthTimer() {
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 2, repeating: .seconds(2), leeway: .milliseconds(300))
+        timer.setEventHandler { [weak self] in
+            self?.checkAltStreamHealth(now: ProcessInfo.processInfo.systemUptime)
+        }
+        altHealthTimer = timer
+        timer.resume()
+    }
+
     private func checkAltStreamHealth(now: Double) {
-        guard now - altLastHealthCheck >= 2.0 else { return }
-        altLastHealthCheck = now
         guard zeeho.currentUltraDisplayMode() == .fusionMap,
               let media = activeMedia, media.isAltScreenNegotiated, media.hasEventChannel else { return }
         if !media.hasAltVideo {
@@ -482,6 +492,11 @@ final class NativeReceiver {
                 altLastKeepaliveProbe = now
                 if !media.isAltUIShownAck {
                     media.showAltUI(force: true)
+                } else if !altStats.hasImage, let fusionEnteredAt, now - fusionEnteredAt >= 8,
+                          now - altLastUIRebuild >= 15 {
+                    altLastUIRebuild = now
+                    log("副屏 111 尚无解码画面，重新唤起 Apple 地图副屏")
+                    media.reacquireAltUI()
                 } else {
                     requestAltKeyFrameOnQueue(reason: "副屏等待画面恢复")
                 }
@@ -510,7 +525,8 @@ final class NativeReceiver {
         #endif
         keyframeWantedSince = nil; keyframeLastSent = nil; keyframeDeferred = false; keyframeAttempts = 0
         altKeyframeWantedSince = nil; altKeyframeLastSent = nil; altKeyframeDeferred = false; altKeyframeAttempts = 0
-        altLastFrameArrival = nil; altLastKeepaliveProbe = -Double.infinity; altLastHealthCheck = -Double.infinity
+        altHealthTimer?.cancel(); altHealthTimer = nil
+        altLastFrameArrival = nil; altLastKeepaliveProbe = -Double.infinity; altLastUIRebuild = -Double.infinity
         fusionEnteredAt = nil
         for connection in connections.values { connection.cancel() }
         connections.removeAll()
@@ -612,12 +628,11 @@ final class NativeReceiver {
                 if let url = state.preferredAltURL { media.setAltScreenURL(url) }
                 media.onVideo = { [weak self] data, codec in
                     guard let self else { return }
-                    let diagnosticArrival = ProcessInfo.processInfo.systemUptime
                     #if DEBUG
+                    let diagnosticArrival = ProcessInfo.processInfo.systemUptime
                     defer { self.recordPerformance(arrival: diagnosticArrival, bytes: data.count,
                         work: ProcessInfo.processInfo.systemUptime - diagnosticArrival) }
                     #endif
-                    self.checkAltStreamHealth(now: diagnosticArrival)
                     let keyframe = Self.containsRandomAccess(data, codec: codec)
                     if keyframe { self.keyframeArrived() }
                     if !self.reportedVideoStarted {

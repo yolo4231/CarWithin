@@ -5,15 +5,20 @@ import Security
 /// It makes a best-effort attempt to remove the raw private-key staging file.
 enum AccessoryIdentityStore {
     private static let service = "local.tds.carkit.mfi-identity"
+    private static let enhancedService = "local.zynpg.jh.mfi-identity"
     private static let chainAccount = "certificate-chain"
     private static let leafAccount = "leaf-certificate"
-    private static let keyTag = Data("local.tds.carkit.mfi-identity.private-key".utf8)
     private static let maximumIdentityFileSize = 65_536
 
-    static func load() throws -> AccessoryIdentity {
-        let chain = try readData(account: chainAccount)
-        let leaf = try readData(account: leafAccount)
-        let key = try readPrivateKey()
+    static func load(preferEnhanced: Bool = false) throws -> AccessoryIdentity {
+        if preferEnhanced, let enhanced = try? load(service: enhancedService) { return enhanced }
+        return try load(service: service)
+    }
+
+    private static func load(service: String) throws -> AccessoryIdentity {
+        let chain = try readData(account: chainAccount, service: service)
+        let leaf = try readData(account: leafAccount, service: service)
+        let key = try readPrivateKey(service: service)
         return try AccessoryIdentity(certificateChain: chain, leafCertificate: leaf, privateKey: key)
     }
 
@@ -105,8 +110,8 @@ enum AccessoryIdentityStore {
         try requireSuccess(SecItemAdd(query as CFDictionary, nil))
     }
 
-    private static func readPrivateKey() throws -> SecKey {
-        var query = privateKeyQuery()
+    private static func readPrivateKey(service: String) throws -> SecKey {
+        var query = privateKeyQuery(service: service)
         query[kSecReturnRef] = true
         query[kSecMatchLimit] = kSecMatchLimitOne
         var value: CFTypeRef?
@@ -126,8 +131,8 @@ enum AccessoryIdentityStore {
         try requireSuccess(SecItemAdd(query as CFDictionary, nil))
     }
 
-    private static func readData(account: String) throws -> Data {
-        var query = dataQuery(account: account)
+    private static func readData(account: String, service: String) throws -> Data {
+        var query = dataQuery(account: account, service: service)
         query[kSecReturnData] = true
         query[kSecMatchLimit] = kSecMatchLimitOne
         var value: CFTypeRef?
@@ -138,16 +143,16 @@ enum AccessoryIdentityStore {
         return data
     }
 
-    private static func privateKeyQuery() -> [CFString: Any] {
+    private static func privateKeyQuery(service: String = AccessoryIdentityStore.service) -> [CFString: Any] {
         [
             kSecClass: kSecClassKey,
-            kSecAttrApplicationTag: keyTag,
+            kSecAttrApplicationTag: Data("\(service).private-key".utf8),
             kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom,
             kSecAttrKeyClass: kSecAttrKeyClassPrivate
         ]
     }
 
-    private static func dataQuery(account: String) -> [CFString: Any] {
+    private static func dataQuery(account: String, service: String = AccessoryIdentityStore.service) -> [CFString: Any] {
         [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,

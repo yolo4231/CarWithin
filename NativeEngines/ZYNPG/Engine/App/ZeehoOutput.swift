@@ -203,6 +203,7 @@ final class ZeehoOutput {
                 queue.async { [self] in
                     decoder?.invalidate()
                     decoder = nil
+                    lock.withLock { waitingForIDR = true }
                 }
             } else if shouldRequest {
                 requestKeyframe?()
@@ -306,7 +307,7 @@ final class ZeehoOutput {
                     for unit in psUnits {
                         if parameters.absorb(unit) { waitingForIDR = true }
                     }
-                    guard waitingForIDR else { return (false, nil, true, false) }
+                    guard waitingForIDR || decoder == nil else { return (false, nil, true, false) }
                     guard parameters.isComplete, keyframe, !picture.isEmpty else {
                         let shouldReq = !paused && !picture.isEmpty && (now - lastRecoveryRequest >= 1.5)
                         if shouldReq { lastRecoveryRequest = now }

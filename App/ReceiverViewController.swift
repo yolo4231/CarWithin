@@ -1485,7 +1485,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 identity = try AccessoryIdentityStore.importFromDocuments()
                 log("MFi 身份验证通过并已保存到本机 Keychain")
                 saveIdentityImportResult("success: MFi 身份已验证并保存到 Keychain")
-            } else if let keychainIdentity = try? AccessoryIdentityStore.load() {
+            } else if let keychainIdentity = try? AccessoryIdentityStore.load(preferEnhanced: true) {
                 identity = keychainIdentity
                 log("已从 Keychain 载入 MFi 身份，ECDSA 自检通过")
             } else {
@@ -1497,7 +1497,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         } catch {
             identity = nil
             statusLabel.text = "尚未导入有效的 MFi 身份"; startButton.isEnabled = false
-            log("请通过 Documents/IdentityImport 导入 certificate.p7b、leaf.cer 和 private.x963。错误：\(error.localizedDescription)")
+            log("请在增强仪表的设置中导入 MFi 证书后，再切回经典投屏。错误：\(error.localizedDescription)")
             if importing { saveIdentityImportResult("failure: \(error.localizedDescription)") }
         }
     }

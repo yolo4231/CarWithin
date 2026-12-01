@@ -47,7 +47,7 @@ final class SameDeviceProbe {
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 45) { [weak self] in
                 guard let self, self.active, self.generation == run, self.expectsLocalControl, !self.controlConnected else { return }
-                self.finish("未收到 CarPlay 控制连接，请检查 Wi-Fi 名称和密码后重试。兼容信道通常可保持默认值。")
+                self.finish("未收到 CarPlay 控制连接，请确认 iPhone 当前连接的是「\(configuration.ssid)」，并核对该预设的密码。")
             }
         } catch { finish("本机传输失败：\(error.localizedDescription)") }
     }
@@ -65,6 +65,7 @@ final class SameDeviceProbe {
         let wifi = try AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password, channel: configuration.wifiChannel)
         try send(AccessoryMessages.startSession(address: configuration.address, port: configuration.port,
             deviceID: configuration.deviceID, wifi: wifi))
+        if !requested { onLog?("本机 CarPlay 启动请求已附带 Wi-Fi 参数（\(configuration.ssid) · 信道 \(configuration.wifiChannel)）") }
     }
     private func stage(_ message: String) { onLog?(message); onStage?(message) }
     private func finish(_ message: String) { onLog?(message); stop(); onFinished?(message) }
@@ -127,6 +128,8 @@ final class SameDeviceProbe {
         case 0x1d03:
             let rejected = message.parameters.map { String(format: "%04X:%@", $0.id, $0.value.prefix(32).map { String(format: "%02X", $0) }.joined()) }.joined(separator: ",")
             finish("iOS 拒绝了配件识别（0x1D03）：\(rejected)")
+        case 0x4302:
+            finish("iOS 拒绝了本机 CarPlay 启动请求（0x4302）")
         case 0x4300:
             guard authenticated, identified else { throw ProtocolError.malformed("认证或识别完成前收到 CarPlay 可用通知") }
             for group in message.parameters {

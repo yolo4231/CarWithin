@@ -8,6 +8,10 @@ struct ReleaseHistoryView: View {
     }
 
     private static let evoPlayReleases = [
+        EvoPlayRelease(version: "1.2.12", notes: """
+            - 浏览器和 iPhone 本机输出沿用直接回连方式，启动日志显示本次使用的 Wi-Fi 预设。
+            - 经典投屏可接续旧版已保存的 Wi-Fi 预设和密码。
+            """),
         EvoPlayRelease(version: "1.2.11", notes: """
             - 投屏统一使用经典投屏，保留按品牌分组的输出预设和极核 AE3 Pro 5 寸投屏。
             - 经典投屏新增 MFi 身份导入入口，并可读取旧版已保存的身份。

@@ -4,14 +4,20 @@ import Security
 
 /// Per-network credentials stay on this device, accessible only while unlocked.
 enum WiFiCredentials {
-    private static func query(_ ssid: String) -> [String: Any] {
+    private static func query(_ ssid: String, service: String = "local.tds.carkit.wifi") -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "local.tds.carkit.wifi",
+         kSecAttrService as String: service,
          kSecAttrAccount as String: ssid]
     }
     static func password(for ssid: String) throws -> String? {
+        try readPassword(query(ssid), ssid: ssid)
+    }
+    static func legacyPassword(for ssid: String) throws -> String? {
+        try readPassword(query(ssid, service: "local.zynpg.jh.wifi"), ssid: ssid)
+    }
+    private static func readPassword(_ query: [String: Any], ssid: String) throws -> String? {
         guard !ssid.isEmpty else { return nil }
-        var lookup = query(ssid); lookup[kSecReturnData as String] = true
+        var lookup = query; lookup[kSecReturnData as String] = true
         var result: CFTypeRef?
         let status = SecItemCopyMatching(lookup as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }

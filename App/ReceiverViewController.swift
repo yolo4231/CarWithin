@@ -1593,14 +1593,15 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             UIApplication.shared.isIdleTimerDisabled = true
             let startupID = UUID()
             localStartupID = startupID
+            let usesDirectHandoff = outputMode == .browser || outputMode == .local
             receiver.onListening = { [weak self] port in
                 guard let self, self.running, self.localStartupID == startupID else { return }
                 var live = config; live.port = port
-                self.controlBrowser.start()
+                if !usesDirectHandoff { self.controlBrowser.start() }
                 self.sameDevice.start(configuration: live, identity: identity)
             }
             prepareExternalOutput(configuration: config)
-            receiver.start(configuration: config, identity: identity, preferredViewer: primaryViewer)
+            receiver.start(configuration: config, identity: identity, advertise: !usesDirectHandoff, preferredViewer: primaryViewer)
             watchStartupAddress(address)
             return
         }

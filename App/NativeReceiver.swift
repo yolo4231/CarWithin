@@ -144,7 +144,7 @@ final class NativeReceiver {
                                        preferredViewer: preferredViewer, browserAudio: configuration.browserAudio,
                                        airPlayStreamID: configuration.airPlayStreamID)
             }
-            do { self.airPlayIdentity = advertise ? try AirPlayCredentials() : nil }
+            do { self.airPlayIdentity = try AirPlayCredentials() }
             catch { self.fail("AirPlay 身份创建失败：\(error.localizedDescription)"); return }
             if configuration.audioEnabled {
                 do {
@@ -157,14 +157,14 @@ final class NativeReceiver {
                 } catch { self.fail("无线音频编解码器不可用：\(error.localizedDescription)"); return }
             }
             self.log("请求 \(configuration.width)×\(configuration.height) @ \(configuration.maxFPS) FPS，\(configuration.videoCodec.displayName)；音频\(configuration.audioEnabled ? "已启用（PCM/AAC/Opus）" : "已关闭")")
-            self.listen(configuration: configuration, identity: identity, port: configuration.port, onReady: listening)
+            self.listen(configuration: configuration, identity: identity, port: configuration.port, advertise: advertise, onReady: listening)
         }
     }
-    private func listen(configuration: ReceiverConfiguration, identity: AccessoryIdentity, port: UInt16?, onReady: ((UInt16) -> Void)?) {
+    private func listen(configuration: ReceiverConfiguration, identity: AccessoryIdentity, port: UInt16?, advertise: Bool, onReady: ((UInt16) -> Void)?) {
         let generation = self.generation
         do {
             let candidate = try NWListener(using: .tcp, on: port.flatMap(NWEndpoint.Port.init(rawValue:)) ?? .any)
-            if let airPlayIdentity {
+            if advertise, let airPlayIdentity {
                 let features = CarPlayInfo.features(audio: configuration.audioEnabled)
                 let txt: [String: String] = ["deviceid": configuration.deviceID,
                     "features": String(format: "0x%x,0x%x", UInt32(truncatingIfNeeded: features), UInt32(truncatingIfNeeded: features >> 32)),
@@ -180,10 +180,9 @@ final class NativeReceiver {
                 case .ready:
                     guard let actualPort = candidate.port?.rawValue else { self.fail("监听器未获得端口"); return }
                     self.log("原生 RTSP 监听器已在端口 \(actualPort) 就绪")
-                    let advertiseDiscovery = self.airPlayIdentity != nil
                     DispatchQueue.main.async { [weak self] in
                         guard let self else { return }
-                        if advertiseDiscovery {
+                        if advertise {
                             let service = NetService(domain: "local.", type: ReceiverConfiguration.discoveryType,
                                 name: configuration.name, port: Int32(actualPort))
                             service.setTXTRecord(NetService.data(fromTXTRecord: [
@@ -197,7 +196,7 @@ final class NativeReceiver {
                     if port != nil, case .posix(.EADDRINUSE) = error {
                         self.log("端口 \(port!) 已被占用，正在申请可用端口")
                         candidate.cancel(); self.listener = nil
-                        self.listen(configuration: configuration, identity: identity, port: nil, onReady: onReady)
+                        self.listen(configuration: configuration, identity: identity, port: nil, advertise: advertise, onReady: onReady)
                     } else { self.fail("监听器失败：\(error.localizedDescription)") }
                 default: break
                 }

@@ -8,6 +8,11 @@ struct ReleaseHistoryView: View {
     }
 
     private static let evoPlayReleases = [
+        EvoPlayRelease(version: "1.2.4", notes: """
+            - 重做投屏方案选择页，用卡片显示当前方案和输出目标。
+            - 两套方案共用按品牌分组的输出预设目录，极核 AE3 Pro 5 寸及 6.2 寸在切换方案时保留所选车型。
+            - 从增强仪表选择其他输出预设时，使用该预设对应的经典投屏。
+            """),
         EvoPlayRelease(version: "1.2.3", notes: """
             - 重做仪表和设置首页，统一仪表预览、分组卡片和操作样式。
             - 仪表首页显示所选仪表、画面模式与帧率上限，设置首页显示当前投屏方案、Wi-Fi 预设和输出目标。

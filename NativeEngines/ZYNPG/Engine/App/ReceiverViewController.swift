@@ -8,17 +8,21 @@ import UIKit
 final class ReceiverViewController: UIViewController, CLLocationManagerDelegate {
 
     /// 实际推流目标：默认实车 `192.168.0.1`；打开「局域网投屏模拟器」后指向 PC。
-    private let instrumentModel = ChoiceMenu(items: ["极核 AE3 Pro 5 寸", "极核 6.2 寸"])
-    private let ae3AddressField = UITextField()
+    fileprivate var isAE3Preset = true
+    fileprivate var outputTitle = "极核 AE3 Pro 5 寸"
+    fileprivate var onOutputPresetsRequested: ((UIViewController) -> Void)?
+    private var addressKey: String { isAE3Preset ? "zeehoAE3ProAddress" : "zeehoAddress" }
+    private var frameRateKey: String { isAE3Preset ? "instrumentFPS.6" : "instrumentFPS.5" }
+    private let instrumentAddressField = UITextField()
     fileprivate var ae3Transport: InstrumentTransportFactory?
-    fileprivate var initialAE3Address = LANSimulator.defaultZeehoAddress
+    private let initialInstrumentAddress = LANSimulator.defaultZeehoAddress
     private var usesAE3Transport: Bool {
-        !LANSimulator.isActive && instrumentModel.selectedSegmentIndex == 0 && ae3Transport != nil
+        !LANSimulator.isActive && isAE3Preset && ae3Transport != nil
     }
     private var zeehoTargetAddress: String {
-        guard usesAE3Transport else { return LANSimulator.targetAddress }
-        let entered = ae3AddressField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return entered.isEmpty ? initialAE3Address : entered
+        guard !LANSimulator.isActive else { return LANSimulator.targetAddress }
+        let entered = instrumentAddressField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return entered.isEmpty ? initialInstrumentAddress : entered
     }
 
     private let receiver = NativeReceiver()
@@ -785,7 +789,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     private func setStatus(_ title: String, badge: String? = nil, tint: UIColor, symbol: String, pulsing: Bool) {
         statusLabel.text = title
-        evoPreview.update(model: LANSimulator.isActive ? "局域网投屏模拟器" : instrumentModel.selectedTitle,
+        evoPreview.update(model: LANSimulator.isActive ? "局域网投屏模拟器" : outputTitle,
                           state: title, active: zeehoPhase == .streaming,
                           details: usesAE3Transport ? "5 英寸 · 协商分辨率" : "1024 × 600 仪表",
                           fps: "最高 \(selectedZeehoFPS) FPS")
@@ -1142,15 +1146,13 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     @objc private func toggleSettings() { revealSettings() }
-    @objc private func openOutputPreset() { showEvoPlayPage(.display, from: self) }
-
-    @objc private func enhancedPresetChanged() {
-        UserDefaults.zynpg.set(instrumentModel.selectedSegmentIndex, forKey: "enhancedInstrumentModel")
-        updateIdleSummary()
+    @objc private func openOutputPreset() {
+        if let onOutputPresetsRequested { onOutputPresetsRequested(self) }
+        else { showEvoPlayPage(.display, from: self) }
     }
 
     @objc private func saveEnhancedAddress() {
-        UserDefaults.zynpg.set(ae3AddressField.text ?? "", forKey: "enhancedAE3Address")
+        UserDefaults.standard.set(instrumentAddressField.text ?? "", forKey: addressKey)
         updateIdleSummary()
     }
 
@@ -2159,8 +2161,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         reconnectWiFiButton.isEnabled = value && WiFiPresetStore.lastBound() != nil
         reconnectWiFiButton.isHidden = WiFiPresetStore.lastBound() == nil
         frameRateControl.isEnabled = value
-        instrumentModel.isEnabled = value
-        ae3AddressField.isEnabled = value
+        instrumentAddressField.isEnabled = value
         iconSizeControl.isEnabled = value
     }
 
@@ -2250,7 +2251,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     private func saveDisplaySettings() {
         let defaults = UserDefaults.zynpg
-        defaults.set(ProjectionFrameRates.value(at: frameRateControl.selectedSegmentIndex), forKey: "zeehoTargetFPS")
+        UserDefaults.standard.set(ProjectionFrameRates.value(at: frameRateControl.selectedSegmentIndex), forKey: frameRateKey)
         defaults.set(iconWidthMM, forKey: "widthPhysicalMM")
     }
 
@@ -2516,16 +2517,13 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 extension ReceiverViewController {
     fileprivate func configureSettingsControls() {
         let defaults = UserDefaults.zynpg
-        instrumentModel.selectedSegmentIndex = defaults.object(forKey: "enhancedInstrumentModel") as? Int ?? (ae3Transport == nil ? 1 : 0)
-        instrumentModel.setEnabled(ae3Transport != nil, forSegmentAt: 0)
-        instrumentModel.addTarget(self, action: #selector(enhancedPresetChanged), for: .valueChanged)
-        ae3AddressField.text = defaults.string(forKey: "enhancedAE3Address") ?? initialAE3Address
-        ae3AddressField.keyboardType = .decimalPad
-        ae3AddressField.addTarget(self, action: #selector(saveEnhancedAddress), for: .editingDidEnd)
+        instrumentAddressField.text = UserDefaults.standard.string(forKey: addressKey) ?? initialInstrumentAddress
+        instrumentAddressField.keyboardType = .decimalPad
+        instrumentAddressField.addTarget(self, action: #selector(saveEnhancedAddress), for: .editingDidEnd)
 
 
 
-        let savedFPS = defaults.object(forKey: "zeehoTargetFPS") as? Int ?? 0
+        let savedFPS = UserDefaults.standard.object(forKey: frameRateKey) as? Int ?? 0
         frameRateControl.selectedSegmentIndex = ProjectionFrameRates.index(for: savedFPS)
         let savedWidth = defaults.object(forKey: "widthPhysicalMM") as? Int ?? CarPlayInfo.defaultWidthPhysicalMM
         iconSizeControl.selectedSegmentIndex = ReceiverConfiguration.iconSizes.firstIndex { $0.widthMM == savedWidth } ?? 1
@@ -3474,9 +3472,39 @@ public final class ZYNPGSession {
     public var canChangeEngine: Bool { receiver.canLeaveEngine }
     public var overview: ProjectionOverview { receiver.projectionOverview }
 
-    public init(ae3Address: String, transport: @escaping InstrumentTransportFactory) {
-        receiver.initialAE3Address = ae3Address
+    public init(target: String, isAE3Preset: Bool, transport: @escaping InstrumentTransportFactory) {
+        receiver.outputTitle = target
+        receiver.isAE3Preset = isAE3Preset
         receiver.ae3Transport = transport
+    }
+
+    public var onOutputPresetsRequested: ((UIViewController) -> Void)? {
+        get { receiver.onOutputPresetsRequested }
+        set { receiver.onOutputPresetsRequested = newValue }
+    }
+
+    public static func migrateOutputPreset(useAE3Preset: Bool) {
+        let shared = UserDefaults.standard
+        let addressKey = useAE3Preset ? "zeehoAE3ProAddress" : "zeehoAddress"
+        let rateKey = useAE3Preset ? "instrumentFPS.6" : "instrumentFPS.5"
+        let old = UserDefaults.zynpg
+        if useAE3Preset, shared.object(forKey: addressKey) == nil,
+           let address = old.string(forKey: "enhancedAE3Address"), !address.isEmpty {
+            shared.set(address, forKey: addressKey)
+        }
+        guard shared.object(forKey: rateKey) == nil else { return }
+        if useAE3Preset, let rateIndex = shared.object(forKey: "ae3OutputRate") as? Int {
+            shared.set(rateIndex == 0 ? 25 : 30, forKey: rateKey)
+        } else if !useAE3Preset, shared.integer(forKey: "zeehoImplementation") == 1,
+                  let rate = shared.object(forKey: "zeehoFullFPS") as? Int {
+            shared.set(rate, forKey: rateKey)
+        } else if let rate = old.object(forKey: "zeehoTargetFPS") as? Int {
+            shared.set(rate, forKey: rateKey)
+        }
+    }
+
+    public static var previouslySelectedAE3: Bool? {
+        (UserDefaults.zynpg.object(forKey: "enhancedInstrumentModel") as? Int).map { $0 == 0 }
     }
 
     public static func importWiFiIfNeeded(ssid: String, password: String?, channel: UInt8, isOpen: Bool) {
@@ -3506,7 +3534,7 @@ extension ReceiverViewController {
     fileprivate var projectionOverview: ProjectionOverview {
         let preset = WiFiPresetStore.lastBound() ?? WiFiPresetStore.selected()
         return ProjectionOverview(
-            target: LANSimulator.isActive ? "局域网投屏模拟器" : instrumentModel.selectedTitle,
+            target: LANSimulator.isActive ? "局域网投屏模拟器" : outputTitle,
             layout: selectedUltraMode.title,
             frameRate: "最高 \(selectedZeehoFPS) FPS",
             wifiPreset: preset?.ssid ?? "未选择预设",
@@ -3532,10 +3560,10 @@ extension ReceiverViewController {
         switch page {
         case .display:
             target = self.page("仪表布局") { [unowned self] in
-                var output: [SettingsRow] = [.control("输出目标", icon: ("display", .systemBlue), self.instrumentModel)]
-                if self.instrumentModel.selectedSegmentIndex == 0 {
-                    output.append(.field("仪表 IP 地址", self.ae3AddressField, placeholder: self.initialAE3Address))
-                }
+                let output: [SettingsRow] = [
+                    .info("输出目标", self.outputTitle),
+                    .field("仪表 IP 地址", self.instrumentAddressField, placeholder: self.initialInstrumentAddress)
+                ]
                 return [SettingsSection("输出预设", footer: self.editingLockedFooter, output), SettingsSection("显示", [
                     .control("仪表显示模式", icon: ("gauge.with.dots.needle.67percent", .systemIndigo), self.ultraModeControl),
                     .control("投屏帧率", icon: ("speedometer", .systemGreen), self.frameRateControl),

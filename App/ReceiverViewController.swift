@@ -9,6 +9,42 @@ import PhotosUI
 import ImageIO
 import UniformTypeIdentifiers
 
+enum HeadUnitOutput: Int {
+    case browser, carLife, airPlay, tailing, ninebot, zeeho, zeehoAE3Pro, local
+
+    static let titles = ["浏览器", "无线 CarLife", "AirPlay", "台铃 4.3 寸", "九号 5 寸", "极核 6.2 寸", "极核 AE3 Pro 5 寸", "iPhone 本机"]
+    static let groups: [(String, [HeadUnitOutput])] = [
+        ("极核", [.zeehoAE3Pro, .zeeho]), ("九号", [.ninebot]), ("台铃", [.tailing]),
+        ("浏览器与车机", [.browser, .carLife]), ("Apple 设备", [.airPlay, .local])
+    ]
+    private static let selectionKey = "headUnitOutputV2"
+
+    static var selected: Self {
+        get {
+            let defaults = UserDefaults.standard
+            if let saved = defaults.object(forKey: selectionKey) as? Int, let output = Self(rawValue: saved) {
+                return output
+            }
+            if let previous = defaults.object(forKey: "headUnitOutput") as? Int {
+                return previous == 1 ? .carLife : .browser
+            }
+            return defaults.bool(forKey: "carLifeEnabled") ? .carLife : .browser
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: selectionKey) }
+    }
+
+    var title: String { Self.titles[rawValue] }
+    var supportsEnhanced: Bool { zeehoProfile != nil }
+    var zeehoProfile: TailingDisplayProfile? {
+        switch self {
+        case .zeeho: return .zeeho62
+        case .zeehoAE3Pro: return .zeehoAE3Pro
+        default: return nil
+        }
+    }
+    var usesInstrumentWiFi: Bool { self == .tailing || self == .ninebot || supportsEnhanced }
+}
+
 final class ReceiverViewController: UIViewController, CLLocationManagerDelegate {
     private let receiver = NativeReceiver()
     private let bluetooth = BLEBootstrap()
@@ -181,8 +217,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let keepAlive = BackgroundKeepAlive()
     private let keepAliveSwitch = UISwitch()
     private static func makeOutputMenu() -> ChoiceMenu {
-        ChoiceMenu(items: ["浏览器", "无线 CarLife", "AirPlay", "台铃 4.3 寸", "九号 5 寸", "极核 6.2 寸", "极核 AE3 Pro 5 寸", "iPhone 本机"],
-                   groups: [("极核", [6, 5]), ("九号", [4]), ("台铃", [3]), ("浏览器与车机", [0, 1]), ("Apple 设备", [2, 7])])
+        ChoiceMenu(items: HeadUnitOutput.titles, groups: HeadUnitOutput.groups.map { ($0.0, $0.1.map(\.rawValue)) })
     }
     private let headUnitOutput = ReceiverViewController.makeOutputMenu()
     private let homeOutput = ReceiverViewController.makeOutputMenu()
@@ -190,17 +225,6 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let instrumentRate = ChoiceMenu(items: ProjectionFrameRates.titles)
     private let castPreview = CastPreviewView()
     private let castSteps = CastStepsView()
-    private enum HeadUnitOutput: Int {
-        case browser, carLife, airPlay, tailing, ninebot, zeeho, zeehoAE3Pro, local
-        var zeehoProfile: TailingDisplayProfile? {
-            switch self {
-            case .zeeho: return .zeeho62
-            case .zeehoAE3Pro: return .zeehoAE3Pro
-            default: return nil
-            }
-        }
-        var usesInstrumentWiFi: Bool { self == .tailing || self == .ninebot || zeehoProfile != nil }
-    }
     private var airPlayStreamID: UUID?
     private var airPlayStreamURL: URL?
     private var airPlayPlayer: AVPlayer?
@@ -221,10 +245,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
     }
     private var outputMode: HeadUnitOutput { HeadUnitOutput(rawValue: headUnitOutput.selectedSegmentIndex) ?? .browser }
-    private var instrumentRateKey: String {
-        if outputMode == .zeeho, zeehoImplementation.selectedSegmentIndex == 1 { return "zeehoFullFPS" }
-        return "instrumentFPS.\(outputMode.rawValue)"
-    }
+    private var instrumentRateKey: String { "instrumentFPS.\(outputMode.rawValue)" }
 
     private var instrumentRateOverride: Int? {
         let fps = ProjectionFrameRates.value(at: instrumentRate.selectedSegmentIndex)
@@ -257,9 +278,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
            let old = defaults.object(forKey: "ae3OutputRate") as? Int {
             fps = old == 0 ? 25 : 30
         }
-        if fps == nil && outputMode == .zeeho, zeehoImplementation.selectedSegmentIndex == 1,
-           let old = defaults.object(forKey: "zynpgOutputRate") as? Int, (0...2).contains(old) {
-            fps = [25, 30, 60][old]
+        if fps == nil && outputMode == .zeeho, zeehoImplementation.selectedSegmentIndex == 1 {
+            fps = defaults.object(forKey: "zeehoFullFPS") as? Int
+            if fps == nil, let old = defaults.object(forKey: "zynpgOutputRate") as? Int, (0...2).contains(old) {
+                fps = [25, 30, 60][old]
+            }
         }
         instrumentRate.selectedSegmentIndex = ProjectionFrameRates.index(for: fps ?? 0)
     }
@@ -2001,11 +2024,7 @@ extension ReceiverViewController {
         pictureInPictureTiming.addTarget(self, action: #selector(pictureInPictureTimingChanged), for: .valueChanged)
         keepAliveSwitch.isOn = defaults.object(forKey: "backgroundKeepAlive") as? Bool ?? true
         keepAliveSwitch.addTarget(self, action: #selector(keepAliveChanged), for: .valueChanged)
-        let savedOutput = defaults.object(forKey: "headUnitOutputV2") as? Int
-        let previousOutput = defaults.object(forKey: "headUnitOutput") as? Int
-        let legacyOutput: HeadUnitOutput = defaults.bool(forKey: "carLifeEnabled") ? .carLife : .browser
-        let migratedOutput = previousOutput.map { $0 == 1 ? HeadUnitOutput.carLife : .browser } ?? legacyOutput
-        headUnitOutput.selectedSegmentIndex = (savedOutput.flatMap(HeadUnitOutput.init(rawValue:)) ?? migratedOutput).rawValue
+        headUnitOutput.selectedSegmentIndex = HeadUnitOutput.selected.rawValue
         headUnitOutput.addTarget(self, action: #selector(headUnitOutputChanged), for: .valueChanged)
         homeOutput.selectedSegmentIndex = headUnitOutput.selectedSegmentIndex
         homeOutput.addTarget(self, action: #selector(homeOutputChanged), for: .valueChanged)
@@ -2064,7 +2083,7 @@ extension ReceiverViewController {
     }
 
     @objc private func saveHeadUnitOutput() {
-        UserDefaults.standard.set(outputMode.rawValue, forKey: "headUnitOutputV2")
+        HeadUnitOutput.selected = outputMode
         UserDefaults.standard.set(carLifeAddressField.text ?? "", forKey: "carLifeAddress")
         UserDefaults.standard.set(zeehoAddressField.text ?? "", forKey: "zeehoAddress")
         UserDefaults.standard.set(zeehoAE3ProAddressField.text ?? "", forKey: "zeehoAE3ProAddress")

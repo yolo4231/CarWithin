@@ -4,6 +4,7 @@ import ZYNPGEngine
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        ProjectionEngine.migrateOutputSelection()
         if ProjectionEngine.selected == .zynpg { ZYNPGSession.activate() }
         return true
     }
@@ -24,6 +25,24 @@ private enum ProjectionEngine: String, CaseIterable {
     static var selected: Self {
         get { UserDefaults.standard.string(forKey: key).flatMap(Self.init(rawValue:)) ?? .evoplay }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
+    }
+
+    @MainActor
+    static func migrateOutputSelection() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: "evoplay.sharedOutputSelection") else {
+            if selected == .zynpg && !HeadUnitOutput.selected.supportsEnhanced { selected = .evoplay }
+            return
+        }
+        if selected == .zynpg {
+            if let wasAE3 = ZYNPGSession.previouslySelectedAE3 {
+                HeadUnitOutput.selected = wasAE3 ? .zeehoAE3Pro : .zeeho
+            } else if !HeadUnitOutput.selected.supportsEnhanced {
+                HeadUnitOutput.selected = .zeehoAE3Pro
+            }
+            ZYNPGSession.migrateOutputPreset(useAE3Preset: HeadUnitOutput.selected == .zeehoAE3Pro)
+        }
+        defaults.set(true, forKey: "evoplay.sharedOutputSelection")
     }
 
     var name: String {
@@ -80,13 +99,17 @@ private final class EvoPlayTabs: UITabBarController {
                                                  channel: preset.channel, isOpen: preset.isOpen)
             }
             ZYNPGSession.activate()
-            let address = UserDefaults.standard.string(forKey: "zeehoAE3ProAddress")?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let session = ZYNPGSession(ae3Address: address.flatMap { $0.isEmpty ? nil : $0 } ?? "192.168.0.1") {
+            let target = HeadUnitOutput.selected
+            ZYNPGSession.migrateOutputPreset(useAE3Preset: target == .zeehoAE3Pro)
+            let session = ZYNPGSession(target: target.title, isAE3Preset: target == .zeehoAE3Pro) {
                 local, instrument, phone, log in
                 let device = TailingPhoneInfo(package: phone.package, versionCode: phone.versionCode, model: phone.model,
                                               systemVersion: phone.systemVersion, width: phone.width,
                                               height: phone.height, rotation: phone.rotation)
                 return TailingConnection(localIP: local, targetIP: instrument, profile: .zeehoAE3Pro, phone: device, log: log)
+            }
+            session.onOutputPresetsRequested = { [weak self] presenter in
+                self?.showOutputPresets(from: presenter)
             }
             enhanced = session
             cast = session.controller
@@ -121,34 +144,85 @@ private final class EvoPlayTabs: UITabBarController {
         return controller
     }
 
-    private func switchEngine(_ next: ProjectionEngine, from presenter: UIViewController) {
-        guard next != engine else { return }
-        guard evoplay?.canChangeEngine ?? enhanced?.canChangeEngine ?? false else {
-            let alert = UIAlertController(title: "请先停止投屏", message: "结束当前连接后即可切换投屏方案。", preferredStyle: .alert)
+    private var canChangeProjection: Bool { evoplay?.canChangeEngine ?? enhanced?.canChangeEngine ?? false }
+
+    private func applyProjection(_ next: ProjectionEngine, target: HeadUnitOutput, from presenter: UIViewController) {
+        guard canChangeProjection else {
+            let alert = UIAlertController(title: "请先停止投屏", message: "结束当前连接后即可修改投屏方案或输出目标。", preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "好", style: .default))
             presenter.present(alert, animated: true)
             return
         }
+        guard next != engine || target != HeadUnitOutput.selected else {
+            presenter.navigationController?.popViewController(animated: true)
+            return
+        }
+        let previousTab = selectedIndex
         enhanced?.deactivate()
         evoplay = nil
         enhanced = nil
+        HeadUnitOutput.selected = target
         engine = next
         ProjectionEngine.selected = next
         installTabs()
-        selectedIndex = 0
+        selectedIndex = previousTab
     }
 
     private func showEnginePicker(from presenter: UIViewController) {
-        let alert = UIAlertController(title: "投屏方案", message: "AE3 Pro 5 寸可选经典投屏或增强仪表。增强仪表提供融合显示、副屏地图、OBD 和蓝牙自动启停。", preferredStyle: .alert)
-        for option in ProjectionEngine.allCases {
-            let title = option.name + (engine == option ? " ✓" : "")
-            alert.addAction(UIAlertAction(title: title, style: .default) { [weak self, weak presenter] _ in
-                guard let presenter else { return }
-                self?.switchEngine(option, from: presenter)
-            })
+        let target = HeadUnitOutput.selected
+        let current = CastPreviewView(previewTitle: engine.name, previewCaption: "当前投屏方案", symbol: "arrow.triangle.branch")
+        current.update(model: target.title, state: "", active: false, details: "输出目标", fps: overview?.frameRate ?? "")
+        let page = EvoPlayDirectory(title: "投屏方案", hero: current, overview: { nil }, sections: [
+            .init(title: "选择方案", rows: [
+                .init("经典投屏", "display", detail: "适用于所有输出预设", selected: engine == .evoplay) { [weak self] page in
+                    self?.applyProjection(.evoplay, target: target, from: page)
+                },
+                .init("增强仪表", "gauge.with.dots.needle.67percent", detail: "极核 AE3 Pro 5 寸和 6.2 寸 · 融合仪表、副屏地图、OBD", selected: engine == .zynpg) { [weak self] page in
+                    guard let self else { return }
+                    if target.supportsEnhanced {
+                        self.applyProjection(.zynpg, target: target, from: page)
+                    } else {
+                        self.showOutputPresets(from: page, forEnhanced: true)
+                    }
+                }
+            ])
+        ])
+        presenter.navigationController?.pushViewController(page, animated: true)
+    }
+
+    private func showOutputPresets(from presenter: UIViewController, forEnhanced: Bool = false) {
+        let activeTarget = HeadUnitOutput.selected
+        let groups = HeadUnitOutput.groups.compactMap { group -> EvoPlayDirectory.Section? in
+            let (title, targets) = group
+            let compatible = forEnhanced ? targets.filter(\.supportsEnhanced) : targets
+            guard !compatible.isEmpty else { return nil }
+            let rows = compatible.map { target in
+                let willSwitchToClassic = self.engine == .zynpg && !target.supportsEnhanced
+                let detail = willSwitchToClassic ? "选择后使用经典投屏"
+                    : target.supportsEnhanced ? "支持经典投屏与增强仪表" : nil
+                return EvoPlayDirectory.Row(target.title, target.usesInstrumentWiFi ? "display" : "rectangle.on.rectangle",
+                                            detail: detail, selected: target == activeTarget) { [weak self] page in
+                    guard let self else { return }
+                    let mode: ProjectionEngine = forEnhanced ? .zynpg : willSwitchToClassic ? .evoplay : self.engine
+                    if target == HeadUnitOutput.selected && mode == self.engine && !forEnhanced {
+                        self.editCurrentPreset(from: page)
+                    } else {
+                        self.applyProjection(mode, target: target, from: page)
+                    }
+                }
+            }
+            return .init(title: title, rows: rows)
         }
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        presenter.present(alert, animated: true)
+        let edit: EvoPlayDirectory.Row? = forEnhanced ? nil : .init("编辑当前预设", "slider.horizontal.3", detail: activeTarget.title) { [weak self] page in
+            self?.editCurrentPreset(from: page)
+        }
+        let page = EvoPlayDirectory(title: forEnhanced ? "选择增强仪表" : "输出预设", featured: edit, overview: { nil }, sections: groups)
+        presenter.navigationController?.pushViewController(page, animated: true)
+    }
+
+    private func editCurrentPreset(from presenter: UIViewController) {
+        if let enhanced { enhanced.show(.display, from: presenter) }
+        else { evoplay?.revealSettings(output: true, from: presenter) }
     }
 
     private var overview: ProjectionOverview? { evoplay?.projectionOverview ?? enhanced?.overview }
@@ -191,8 +265,7 @@ private final class EvoPlayTabs: UITabBarController {
                         else { self?.evoplay?.revealSettings(wifi: true, from: page) }
                     },
                     .init("输出预设", "slider.horizontal.3", value: { "\($0.target) · \($0.frameRate)" }) { [weak self] page in
-                        if let enhanced = self?.enhanced { enhanced.show(.display, from: page) }
-                        else { self?.evoplay?.revealSettings(output: true, from: page) }
+                        self?.showOutputPresets(from: page)
                     }
                 ]),
                 .init(title: "自动连接", rows: [
@@ -231,14 +304,16 @@ private final class EvoPlayDirectory: UIViewController {
         let title: String
         let icon: String
         let detail: String?
+        let selected: Bool
         let value: ((ProjectionOverview) -> String)?
         let action: (UIViewController) -> Void
 
-        init(_ title: String, _ icon: String, detail: String? = nil, value: ((ProjectionOverview) -> String)? = nil,
+        init(_ title: String, _ icon: String, detail: String? = nil, value: ((ProjectionOverview) -> String)? = nil, selected: Bool = false,
              action: @escaping (UIViewController) -> Void) {
             self.title = title
             self.icon = icon
             self.detail = detail
+            self.selected = selected
             self.value = value
             self.action = action
         }
@@ -391,6 +466,7 @@ private final class EvoPlayDirectory: UIViewController {
         }
         button.accessibilityLabel = row.title
         button.accessibilityValue = row.detail
+        if row.selected { button.accessibilityTraits.insert(.selected) }
         button.addAction(UIAction { [weak self] _ in
             if let self { row.action(self) }
         }, for: .touchUpInside)
@@ -418,8 +494,8 @@ private final class EvoPlayDirectory: UIViewController {
         let copy = UIStackView(arrangedSubviews: [name, detail])
         copy.axis = .vertical
         copy.spacing = 3
-        let arrow = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)))
-        arrow.tintColor = prominent ? metadata : .tertiaryLabel
+        let arrow = UIImageView(image: UIImage(systemName: row.selected ? "checkmark.circle.fill" : "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)))
+        arrow.tintColor = row.selected ? accent : (prominent ? metadata : .tertiaryLabel)
         arrow.setContentHuggingPriority(.required, for: .horizontal)
         arrow.setContentCompressionResistancePriority(.required, for: .horizontal)
 

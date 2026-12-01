@@ -76,7 +76,7 @@ jobs:
           xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/evoplay-ui" \
-            ARCHS=arm64 SWIFT_OPTIMIZATION_LEVEL=-Onone CODE_SIGNING_ALLOWED=NO build -quiet
+            ARCHS=arm64 SWIFT_COMPILATION_MODE=wholemodule SWIFT_OPTIMIZATION_LEVEL=-Onone CODE_SIGNING_ALLOWED=NO build -quiet
 
       - name: Capture light and dark screenshots
         timeout-minutes: 6
@@ -85,14 +85,20 @@ jobs:
           xcrun simctl bootstatus "$device" -b
           app="$RUNNER_TEMP/evoplay-ui/Build/Products/Debug-iphonesimulator/TDSCarKit.app"
           bundle="$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")"
+          codesign --force --sign - "$app"
           xcrun simctl install "$device" "$app"
           xcrun simctl status_bar "$device" override --time "9:41" --dataNetwork wifi \
             --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100
           mkdir -p "$RUNNER_TEMP/evoplay-previews"
           for mode in light dark; do
             xcrun simctl ui "$device" appearance "$mode"
-            for tab in instrument settings; do
-              xcrun simctl launch --terminate-running-process "$device" "$bundle" --preview-tab "$tab"
+            for tab in instrument settings scheme presets; do
+              if ! result="$(xcrun simctl launch --terminate-running-process "$device" "$bundle" --preview-tab "$tab" 2>&1)"; then
+                while IFS= read -r diagnostic; do
+                  printf '::error::%s\n' "$diagnostic"
+                done <<< "$result"
+                exit 1
+              fi
               sleep 3
               xcrun simctl io "$device" screenshot "$RUNNER_TEMP/evoplay-previews/$tab-$mode.png"
             done

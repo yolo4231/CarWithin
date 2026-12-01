@@ -129,7 +129,12 @@ private final class EvoPlayTabs: UITabBarController {
         #if DEBUG && targetEnvironment(simulator)
         let arguments = ProcessInfo.processInfo.arguments
         if let flag = arguments.firstIndex(of: "--preview-tab"), arguments.indices.contains(flag + 1) {
-            selectedIndex = ["cast": 0, "instrument": 1, "settings": 2][arguments[flag + 1]] ?? 0
+            let screen = arguments[flag + 1]
+            selectedIndex = ["cast": 0, "instrument": 1, "settings": 2, "scheme": 2, "presets": 2][screen] ?? 0
+            if let navigation = selectedViewController as? UINavigationController, let root = navigation.topViewController {
+                if screen == "scheme" { showEnginePicker(from: root) }
+                if screen == "presets" { showOutputPresets(from: root) }
+            }
         }
         #endif
     }

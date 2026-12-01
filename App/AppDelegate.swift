@@ -54,6 +54,11 @@ private final class EvoPlayTabs: UITabBarController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("--preview-tab") {
+            UserDefaults.standard.set(6, forKey: "headUnitOutputV2")
+        }
+        #endif
         tabBar.tintColor = .systemBlue
         let appearance = UITabBarAppearance()
         appearance.configureWithDefaultBackground()
@@ -94,6 +99,16 @@ private final class EvoPlayTabs: UITabBarController {
             navigation(settings, "设置", "gearshape")
         ]
         cast.loadViewIfNeeded()
+        cast.navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "gearshape"), primaryAction: UIAction { [weak self] _ in
+            self?.selectedIndex = 2
+        })
+        cast.navigationItem.rightBarButtonItem?.accessibilityLabel = "设置"
+        #if DEBUG && targetEnvironment(simulator)
+        let arguments = ProcessInfo.processInfo.arguments
+        if let flag = arguments.firstIndex(of: "--preview-tab"), arguments.indices.contains(flag + 1) {
+            selectedIndex = ["cast": 0, "instrument": 1, "settings": 2][arguments[flag + 1]] ?? 0
+        }
+        #endif
     }
 
     private func navigation(_ root: UIViewController, _ name: String, _ icon: String) -> UINavigationController {
@@ -136,51 +151,64 @@ private final class EvoPlayTabs: UITabBarController {
         presenter.present(alert, animated: true)
     }
 
+    private var overview: ProjectionOverview? { evoplay?.projectionOverview ?? enhanced?.overview }
+
     private func instrumentPage() -> EvoPlayDirectory {
-        EvoPlayDirectory(title: "仪表", sections: [
-            .init(title: "显示与遥测", rows: [
-                .init("仪表画面", "display", "CarPlay、融合地图、全屏仪表或悬浮条") { [weak self] page in
-                    if let enhanced = self?.enhanced { enhanced.show(.display, from: page) }
-                    else { self?.evoplay?.revealSettings(output: true, from: page) }
-                },
-                .init("副屏地图", "map", "Apple 地图副屏和连接状态") { [weak self] in self?.showEnhanced(.navigation, from: $0) },
-                .init("OBD 遥测", "dot.radiowaves.left.and.right", "绑定 OBD 蓝牙设备并查看车况") { [weak self] in self?.showEnhanced(.telemetry, from: $0) },
-                .init("车把按键", "gamecontroller", "编辑按键和旋钮动作") { [weak self] page in
-                    if let enhanced = self?.enhanced { enhanced.show(.controls, from: page) }
-                    else { self?.evoplay?.showKeyMapping(from: page) }
-                }
+        let preview = CastPreviewView(previewTitle: "仪表画面", previewCaption: "当前输出预设", symbol: "gauge.with.dots.needle.67percent")
+        return EvoPlayDirectory(
+            title: "仪表", hero: preview, overview: { [weak self] in self?.overview },
+            updateHero: { overview in
+                preview.update(model: overview.target, state: "", active: false, details: overview.layout, fps: overview.frameRate)
+            },
+            sections: [
+                .init(title: "画面与导航", rows: [
+                    .init("仪表画面", "display", value: { $0.layout }) { [weak self] page in
+                        if let enhanced = self?.enhanced { enhanced.show(.display, from: page) }
+                        else { self?.evoplay?.revealSettings(output: true, from: page) }
+                    },
+                    .init("副屏地图", "map", value: { $0.secondaryMap }) { [weak self] in self?.showEnhanced(.navigation, from: $0) }
+                ]),
+                .init(title: "车况与控制", rows: [
+                    .init("OBD 遥测", "dot.radiowaves.left.and.right", value: { $0.telemetry }) { [weak self] in self?.showEnhanced(.telemetry, from: $0) },
+                    .init("车把按键", "gamecontroller", detail: "查看与修改按键绑定") { [weak self] page in
+                        if let enhanced = self?.enhanced { enhanced.show(.controls, from: page) }
+                        else { self?.evoplay?.showKeyMapping(from: page) }
+                    }
+                ])
             ])
-        ])
     }
 
     private func settingsPage() -> EvoPlayDirectory {
-        EvoPlayDirectory(title: "设置", sections: [
-            .init(title: "连接与输出", rows: [
-                .init("投屏方案", "point.3.connected.trianglepath.dotted", engine.name) { [weak self] in self?.showEnginePicker(from: $0) },
-                .init("Wi-Fi 与预设", "wifi", nil) { [weak self] page in
-                    if let enhanced = self?.enhanced { enhanced.show(.wifi, from: page) }
-                    else { self?.evoplay?.revealSettings(wifi: true, from: page) }
-                },
-                .init("输出预设", "slider.horizontal.3", nil) { [weak self] page in
-                    if let enhanced = self?.enhanced { enhanced.show(.display, from: page) }
-                    else { self?.evoplay?.revealSettings(output: true, from: page) }
-                },
-                .init("蓝牙自动启停", "bolt.horizontal.circle", "蓝牙连接启动，蓝牙或 Wi-Fi 断开停止") { [weak self] in self?.showEnhanced(.automation, from: $0) }
-            ]),
-            .init(title: "应用", rows: [
-                .init("高级设置", "gearshape", "音频、认证与日志") { [weak self] page in
-                    if let enhanced = self?.enhanced { enhanced.show(.settings, from: page) }
-                    else { self?.evoplay?.revealSettings(from: page) }
-                },
-                .init("版本记录", "clock.arrow.circlepath", nil) { [weak self] page in
-                    if let receiver = self?.evoplay {
-                        receiver.showVersionHistory(from: page)
-                    } else {
-                        ReceiverViewController().showVersionHistory(from: page)
+        let scheme = EvoPlayDirectory.Row("投屏方案", "arrow.triangle.branch", detail: engine.name) { [weak self] in
+            self?.showEnginePicker(from: $0)
+        }
+        return EvoPlayDirectory(
+            title: "设置", featured: scheme, overview: { [weak self] in self?.overview },
+            sections: [
+                .init(title: "连接与输出", rows: [
+                    .init("Wi-Fi 与预设", "wifi", value: { $0.wifiPreset }) { [weak self] page in
+                        if let enhanced = self?.enhanced { enhanced.show(.wifi, from: page) }
+                        else { self?.evoplay?.revealSettings(wifi: true, from: page) }
+                    },
+                    .init("输出预设", "slider.horizontal.3", value: { "\($0.target) · \($0.frameRate)" }) { [weak self] page in
+                        if let enhanced = self?.enhanced { enhanced.show(.display, from: page) }
+                        else { self?.evoplay?.revealSettings(output: true, from: page) }
                     }
-                }
+                ]),
+                .init(title: "自动连接", rows: [
+                    .init("蓝牙自动启停", "bolt.horizontal.circle", value: { $0.automation }) { [weak self] in self?.showEnhanced(.automation, from: $0) }
+                ]),
+                .init(title: "EvoPlay", rows: [
+                    .init("高级设置", "gearshape", detail: "音频、认证与日志") { [weak self] page in
+                        if let enhanced = self?.enhanced { enhanced.show(.settings, from: page) }
+                        else { self?.evoplay?.revealSettings(from: page) }
+                    },
+                    .init("版本记录", "clock.arrow.circlepath") { [weak self] page in
+                        let receiver = self?.evoplay ?? ReceiverViewController()
+                        receiver.showVersionHistory(from: page)
+                    }
+                ])
             ])
-        ])
     }
 
     private func showEnhanced(_ page: ZYNPGSession.Page, from presenter: UIViewController) {
@@ -198,17 +226,20 @@ private final class EvoPlayTabs: UITabBarController {
 }
 
 @MainActor
-private final class EvoPlayDirectory: UITableViewController {
+private final class EvoPlayDirectory: UIViewController {
     struct Row {
         let title: String
         let icon: String
         let detail: String?
+        let value: ((ProjectionOverview) -> String)?
         let action: (UIViewController) -> Void
 
-        init(_ title: String, _ icon: String, _ detail: String?, action: @escaping (UIViewController) -> Void) {
+        init(_ title: String, _ icon: String, detail: String? = nil, value: ((ProjectionOverview) -> String)? = nil,
+             action: @escaping (UIViewController) -> Void) {
             self.title = title
             self.icon = icon
             self.detail = detail
+            self.value = value
             self.action = action
         }
     }
@@ -218,48 +249,194 @@ private final class EvoPlayDirectory: UITableViewController {
         let rows: [Row]
     }
 
+    private let heading: String
+    private let hero: UIView?
+    private let featured: Row?
+    private let overview: () -> ProjectionOverview?
+    private let updateHero: ((ProjectionOverview) -> Void)?
     private let sections: [Section]
+    private var updates: [(UIButton, UILabel, (ProjectionOverview) -> String)] = []
+    private var refreshTimer: Timer?
+    private var previousOverview: ProjectionOverview?
 
-    init(title: String, sections: [Section]) {
+    init(title: String, hero: UIView? = nil, featured: Row? = nil, overview: @escaping () -> ProjectionOverview?,
+         updateHero: ((ProjectionOverview) -> Void)? = nil, sections: [Section]) {
+        heading = title
+        self.hero = hero
+        self.featured = featured
+        self.overview = overview
+        self.updateHero = updateHero
         self.sections = sections
-        super.init(style: .insetGrouped)
-        self.title = title
+        super.init(nibName: nil, bundle: nil)
+        self.title = "EvoPlay"
     }
 
     required init?(coder: NSCoder) { fatalError("EvoPlayDirectory is created in code") }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        navigationController?.navigationBar.prefersLargeTitles = true
-        navigationItem.largeTitleDisplayMode = .always
-        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "Row")
+        navigationItem.largeTitleDisplayMode = .never
+        view.backgroundColor = .systemGroupedBackground
+
+        let scroll = UIScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.alwaysBounceVertical = true
+        let content = UIStackView()
+        content.translatesAutoresizingMaskIntoConstraints = false
+        content.axis = .vertical
+        content.spacing = 20
+        view.addSubview(scroll)
+        scroll.addSubview(content)
+        let preferredWidth = content.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -36)
+        preferredWidth.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            content.centerXAnchor.constraint(equalTo: scroll.frameLayoutGuide.centerXAnchor),
+            preferredWidth,
+            content.widthAnchor.constraint(lessThanOrEqualTo: scroll.frameLayoutGuide.widthAnchor, constant: -36),
+            content.widthAnchor.constraint(lessThanOrEqualToConstant: 720),
+            content.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 24),
+            content.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -24)
+        ])
+
+        let title = label(heading, style: .largeTitle, color: .label)
+        title.accessibilityTraits.insert(.header)
+        content.addArrangedSubview(title)
+        content.setCustomSpacing(14, after: title)
+        if let hero { content.addArrangedSubview(hero) }
+        if let featured { content.addArrangedSubview(makeRow(featured, prominent: true)) }
+
+        for section in sections {
+            let caption = label(section.title, style: .headline, color: .label)
+            caption.accessibilityTraits.insert(.header)
+            let card = UIStackView()
+            card.axis = .vertical
+            card.backgroundColor = .secondarySystemGroupedBackground
+            card.layer.cornerRadius = 16
+            card.layer.cornerCurve = .continuous
+            card.clipsToBounds = true
+            for (index, row) in section.rows.enumerated() {
+                if index != 0 {
+                    let rule = UIView()
+                    rule.backgroundColor = .separator
+                    rule.heightAnchor.constraint(equalToConstant: 1 / (view.window?.screen.scale ?? UIScreen.main.scale)).isActive = true
+                    let inset = UIStackView(arrangedSubviews: [rule])
+                    inset.isLayoutMarginsRelativeArrangement = true
+                    inset.directionalLayoutMargins = .init(top: 0, leading: 60, bottom: 0, trailing: 16)
+                    card.addArrangedSubview(inset)
+                }
+                card.addArrangedSubview(makeRow(row))
+            }
+            let group = UIStackView(arrangedSubviews: [caption, card])
+            group.axis = .vertical
+            group.spacing = 8
+            content.addArrangedSubview(group)
+        }
+        refresh()
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { sections.count }
-
-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        sections[section].rows.count
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        refresh()
+        refreshTimer?.invalidate()
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
     }
 
-    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        sections[section].title
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        refreshTimer?.invalidate()
+        refreshTimer = nil
     }
 
-    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let row = sections[indexPath.section].rows[indexPath.row]
-        let cell = tableView.dequeueReusableCell(withIdentifier: "Row", for: indexPath)
-        var content = cell.defaultContentConfiguration()
-        content.text = row.title
-        content.secondaryText = row.detail
-        content.image = UIImage(systemName: row.icon)
-        content.imageProperties.tintColor = .systemBlue
-        cell.contentConfiguration = content
-        cell.accessoryType = .disclosureIndicator
-        return cell
+    private func refresh() {
+        guard let snapshot = overview(), previousOverview != snapshot else { return }
+        previousOverview = snapshot
+        updateHero?(snapshot)
+        for (button, label, value) in updates {
+            label.text = value(snapshot)
+            button.accessibilityValue = label.text
+        }
     }
 
-    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        tableView.deselectRow(at: indexPath, animated: true)
-        sections[indexPath.section].rows[indexPath.row].action(self)
+    private func label(_ text: String?, style: UIFont.TextStyle, color: UIColor) -> UILabel {
+        let label = UILabel()
+        label.text = text
+        label.font = .preferredFont(forTextStyle: style)
+        label.adjustsFontForContentSizeCategory = true
+        label.textColor = color
+        label.numberOfLines = 0
+        return label
+    }
+
+    private func makeRow(_ row: Row, prominent: Bool = false) -> UIButton {
+        let button = UIButton(type: .system)
+        let foreground: UIColor = prominent ? .white : .label
+        let metadata: UIColor = prominent ? UIColor(white: 0.81, alpha: 1) : .secondaryLabel
+        let accent: UIColor = prominent ? CastPreviewView.accentColor : .systemBlue
+        let base: UIColor = prominent ? CastPreviewView.surfaceColor : .clear
+        var configuration = UIButton.Configuration.plain()
+        configuration.background.backgroundColor = base
+        configuration.background.cornerRadius = prominent ? 24 : 0
+        configuration.cornerStyle = .fixed
+        button.configuration = configuration
+        button.configurationUpdateHandler = { button in
+            button.configuration?.background.backgroundColor = button.isHighlighted
+                ? (prominent ? UIColor(red: 0.16, green: 0.22, blue: 0.31, alpha: 1) : UIColor.systemBlue.withAlphaComponent(0.09))
+                : base
+        }
+        button.accessibilityLabel = row.title
+        button.accessibilityValue = row.detail
+        button.addAction(UIAction { [weak self] _ in
+            if let self { row.action(self) }
+        }, for: .touchUpInside)
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: prominent ? 76 : 56).isActive = true
+
+        let tile = UIView()
+        tile.backgroundColor = accent.withAlphaComponent(prominent ? 0.18 : 0.12)
+        tile.layer.cornerRadius = 10
+        tile.layer.cornerCurve = .continuous
+        tile.widthAnchor.constraint(equalToConstant: 34).isActive = true
+        tile.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        let glyph = UIImageView(image: UIImage(systemName: row.icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)))
+        glyph.tintColor = accent
+        glyph.translatesAutoresizingMaskIntoConstraints = false
+        tile.addSubview(glyph)
+        NSLayoutConstraint.activate([
+            glyph.centerXAnchor.constraint(equalTo: tile.centerXAnchor),
+            glyph.centerYAnchor.constraint(equalTo: tile.centerYAnchor)
+        ])
+
+        let name = label(row.title, style: prominent ? .caption1 : .body, color: prominent ? metadata : foreground)
+        let detail = label(row.detail, style: prominent ? .title2 : .footnote, color: prominent ? foreground : metadata)
+        if let value = row.value { updates.append((button, detail, value)) }
+        detail.isHidden = row.detail == nil && row.value == nil
+        let copy = UIStackView(arrangedSubviews: [name, detail])
+        copy.axis = .vertical
+        copy.spacing = 3
+        let arrow = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)))
+        arrow.tintColor = prominent ? metadata : .tertiaryLabel
+        arrow.setContentHuggingPriority(.required, for: .horizontal)
+        arrow.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let inner = UIStackView(arrangedSubviews: [tile, copy, arrow])
+        inner.alignment = .center
+        inner.spacing = 12
+        inner.isUserInteractionEnabled = false
+        inner.accessibilityElementsHidden = true
+        inner.translatesAutoresizingMaskIntoConstraints = false
+        button.addSubview(inner)
+        let padding: CGFloat = prominent ? 16 : 14
+        NSLayoutConstraint.activate([
+            inner.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: padding),
+            inner.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -padding),
+            inner.topAnchor.constraint(equalTo: button.topAnchor, constant: 10),
+            inner.bottomAnchor.constraint(equalTo: button.bottomAnchor, constant: -10)
+        ])
+        return button
     }
 }

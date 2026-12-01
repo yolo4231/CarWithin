@@ -201,6 +201,10 @@ final class SettingsPageController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         tableView.keyboardDismissMode = .interactive
+        tableView.backgroundColor = .systemGroupedBackground
+        tableView.tintColor = .systemBlue
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 56
         navigationItem.largeTitleDisplayMode = .never
         NotificationCenter.default.addObserver(self, selector: #selector(statusChanged(_:)), name: StatusLabel.didChange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(editingEnded(_:)), name: UITextField.textDidEndEditingNotification, object: nil)
@@ -268,6 +272,7 @@ final class SettingsPageController: UITableViewController {
         let row = sections[indexPath.section].rows[indexPath.row]
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         cell.selectionStyle = .none
+        cell.backgroundColor = .secondarySystemGroupedBackground
         if case .view(let custom) = row.kind {
             custom.removeFromSuperview()
             custom.translatesAutoresizingMaskIntoConstraints = false

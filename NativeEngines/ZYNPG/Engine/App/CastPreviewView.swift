@@ -2,16 +2,20 @@ import UIKit
 
 @MainActor
 public final class CastPreviewView: UIStackView {
+    public static let surfaceColor = UIColor(red: 0.09, green: 0.13, blue: 0.19, alpha: 1)
+    public static let accentColor = UIColor(red: 0.33, green: 0.67, blue: 1, alpha: 1)
+
     private let model = UILabel()
     private let status = UILabel()
     private let details = UILabel()
     private let frameRate = UILabel()
 
-    public init() {
+    public init(previewTitle: String = "CarPlay", previewCaption: String = "仪表画面预览",
+                symbol: String = "location.north.line.fill") {
         super.init(frame: .zero)
         axis = .vertical
         spacing = 12
-        backgroundColor = UIColor(red: 0.09, green: 0.13, blue: 0.19, alpha: 1)
+        backgroundColor = Self.surfaceColor
         layer.cornerRadius = 24
         layer.cornerCurve = .continuous
         isLayoutMarginsRelativeArrangement = true
@@ -34,19 +38,21 @@ public final class CastPreviewView: UIStackView {
         glass.layer.cornerCurve = .continuous
         glass.clipsToBounds = true
         glass.heightAnchor.constraint(greaterThanOrEqualToConstant: 94).isActive = true
-        let route = UIImageView(image: UIImage(systemName: "location.north.line.fill") ?? UIImage(systemName: "arrow.up.circle.fill"))
+        let route = UIImageView(image: UIImage(systemName: symbol) ?? UIImage(systemName: "arrow.up.circle.fill"))
         route.contentMode = .scaleAspectFit
-        route.tintColor = UIColor(red: 0.33, green: 0.67, blue: 1, alpha: 1)
+        route.tintColor = Self.accentColor
         route.widthAnchor.constraint(equalToConstant: 54).isActive = true
-        let previewTitle = UILabel()
-        previewTitle.text = "CarPlay"
-        previewTitle.textColor = .white
-        previewTitle.font = .preferredFont(forTextStyle: .title2)
-        let previewCaption = UILabel()
-        previewCaption.text = "仪表画面预览"
-        previewCaption.textColor = UIColor(white: 0.76, alpha: 1)
-        previewCaption.font = .preferredFont(forTextStyle: .caption1)
-        let copy = UIStackView(arrangedSubviews: [previewTitle, previewCaption])
+        let titleLabel = UILabel()
+        titleLabel.text = previewTitle
+        titleLabel.textColor = .white
+        titleLabel.numberOfLines = 0
+        titleLabel.font = .preferredFont(forTextStyle: .title2)
+        let captionLabel = UILabel()
+        captionLabel.text = previewCaption
+        captionLabel.textColor = UIColor(white: 0.76, alpha: 1)
+        captionLabel.numberOfLines = 0
+        captionLabel.font = .preferredFont(forTextStyle: .caption1)
+        let copy = UIStackView(arrangedSubviews: [titleLabel, captionLabel])
         copy.axis = .vertical
         copy.spacing = 4
         let graphic = UIStackView(arrangedSubviews: [route, copy, UIView()])
@@ -73,7 +79,7 @@ public final class CastPreviewView: UIStackView {
         footer.distribution = .fillEqually
         footer.spacing = 8
         addArrangedSubview(footer)
-        for label in [model, status, details, frameRate, previewTitle, previewCaption] {
+        for label in [model, status, details, frameRate, titleLabel, captionLabel] {
             label.adjustsFontForContentSizeCategory = true
         }
     }
@@ -84,7 +90,7 @@ public final class CastPreviewView: UIStackView {
 
     public func update(model name: String, state: String, active: Bool, details text: String, fps: String) {
         model.text = name
-        status.text = "• (state)"
+        status.text = state.isEmpty ? nil : "• \(state)"
         status.textColor = active ? UIColor(red: 0.44, green: 0.91, blue: 0.68, alpha: 1) : UIColor(white: 0.8, alpha: 1)
         details.text = text
         frameRate.text = fps

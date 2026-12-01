@@ -3046,6 +3046,19 @@ extension ReceiverViewController: PHPickerViewControllerDelegate {
 extension ReceiverViewController {
     var canChangeEngine: Bool { !running && !waitingForNetwork }
 
+    var projectionOverview: ProjectionOverview {
+        let fps = outputMode.usesInstrumentWiFi ? instrumentOutputFPS : planDisplay(for: targetScreen).fps
+        return ProjectionOverview(
+            target: headUnitOutput.selectedTitle,
+            layout: "CarPlay",
+            frameRate: "最高 \(fps) FPS",
+            wifiPreset: WiFiPresetStore.selected()?.ssid ?? "未选择预设",
+            secondaryMap: "增强仪表可用",
+            telemetry: "增强仪表可用",
+            automation: "增强仪表可用"
+        )
+    }
+
     func showKeyMapping(from presenter: UIViewController) {
         loadViewIfNeeded()
         let page = zeehoKeyPage()

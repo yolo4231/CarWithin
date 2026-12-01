@@ -3472,6 +3472,7 @@ public final class ZYNPGSession {
     private let receiver = ReceiverViewController()
     public var controller: UIViewController { receiver }
     public var canChangeEngine: Bool { receiver.canLeaveEngine }
+    public var overview: ProjectionOverview { receiver.projectionOverview }
 
     public init(ae3Address: String, transport: @escaping InstrumentTransportFactory) {
         receiver.initialAE3Address = ae3Address
@@ -3502,6 +3503,19 @@ public final class ZYNPGSession {
 }
 
 extension ReceiverViewController {
+    fileprivate var projectionOverview: ProjectionOverview {
+        let preset = WiFiPresetStore.lastBound() ?? WiFiPresetStore.selected()
+        return ProjectionOverview(
+            target: LANSimulator.isActive ? "局域网投屏模拟器" : instrumentModel.selectedTitle,
+            layout: selectedUltraMode.title,
+            frameRate: "最高 \(selectedZeehoFPS) FPS",
+            wifiPreset: preset?.ssid ?? "未选择预设",
+            secondaryMap: altScreenSwitch.isOn ? "已开启 · Apple 地图" : "已关闭",
+            telemetry: obdManager.currentSnapshot().connectionState.title,
+            automation: btAutoStartManager.snapshot.summaryText
+        )
+    }
+
     fileprivate var canLeaveEngine: Bool { !running && !waitingForNetwork && !stoppingGracefully }
 
     fileprivate func deactivateEngine() {

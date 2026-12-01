@@ -8,6 +8,10 @@ struct ReleaseHistoryView: View {
     }
 
     private static let evoPlayReleases = [
+        EvoPlayRelease(version: "1.2.3", notes: """
+            - 重做仪表和设置首页，统一仪表预览、分组卡片和操作样式。
+            - 仪表首页显示所选仪表、画面模式与帧率上限，设置首页显示当前投屏方案、Wi-Fi 预设和输出目标。
+            """),
         EvoPlayRelease(version: "1.2.2", notes: """
             - 移除仪表应用和对应的车把按键入口。
             - 所有输出目标均可选自动或 15 至 60 FPS，每 5 FPS 一档。

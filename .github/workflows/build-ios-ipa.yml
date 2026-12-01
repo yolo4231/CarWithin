@@ -57,3 +57,42 @@ jobs:
           name: EvoPlay-AE3-Pro-unsigned
           path: ${{ runner.temp }}/EvoPlay-AE3-Pro-unsigned.ipa
           if-no-files-found: error
+
+  ui-preview:
+    if: contains(github.event.head_commit.message, '[ui-preview]')
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and open EvoPlay on iPhone Simulator
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_16.4.app/Contents/Developer
+          device="$(xcrun simctl list devices available --json | python3 -c 'import json,sys; data=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime in reversed(list(data.values())) for d in runtime if d["name"].startswith("iPhone") and d["isAvailable"]))')"
+          xcrun simctl boot "$device"
+          xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/evoplay-ui" \
+            ARCHS=x86_64 SWIFT_OPTIMIZATION_LEVEL=-Onone CODE_SIGNING_ALLOWED=NO build -quiet
+          xcrun simctl bootstatus "$device" -b
+          app="$RUNNER_TEMP/evoplay-ui/Build/Products/Debug-iphonesimulator/TDSCarKit.app"
+          bundle="$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")"
+          xcrun simctl install "$device" "$app"
+          xcrun simctl status_bar "$device" override --time "9:41" --dataNetwork wifi \
+            --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100
+          mkdir -p "$RUNNER_TEMP/evoplay-previews"
+          for mode in light dark; do
+            xcrun simctl ui "$device" appearance "$mode"
+            for tab in instrument settings; do
+              xcrun simctl launch --terminate-running-process "$device" "$bundle" --preview-tab "$tab"
+              sleep 3
+              xcrun simctl io "$device" screenshot "$RUNNER_TEMP/evoplay-previews/$tab-$mode.png"
+            done
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EvoPlay-native-ui-preview
+          path: ${{ runner.temp }}/evoplay-previews/*.png
+          if-no-files-found: error

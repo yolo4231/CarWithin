@@ -103,7 +103,7 @@ final class NativeReceiver {
                     onControl: { [weak self] in self?.press($0) })
             }
             if let target = configuration.ninebotAddress {
-                self.ninebot.start(localAddress: configuration.address, targetAddress: target,
+                self.ninebot.start(localAddress: configuration.address, targetAddress: target, fps: configuration.instrumentOutputFPS,
                     onState: { [weak self] in self?.onNinebotState?($0) },
                     onLog: { [weak self] in self?.log($0) },
                     requestKeyframe: { [weak self] in self?.requestKeyFrame(reason: "九号解码恢复") })
@@ -116,7 +116,7 @@ final class NativeReceiver {
                     versionCode: Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0,
                     model: "iPhone", systemVersion: ProcessInfo.processInfo.operatingSystemVersionString,
                     width: configuration.width, height: configuration.height, rotation: 1)
-                self.tailing.start(localAddress: configuration.address, targetAddress: target, phone: phone)
+                self.tailing.start(localAddress: configuration.address, targetAddress: target, phone: phone, fps: configuration.instrumentOutputFPS)
             }
             if configuration.carLifeEnabled {
                 self.carLife.onLog = { [weak self] in self?.log($0) }

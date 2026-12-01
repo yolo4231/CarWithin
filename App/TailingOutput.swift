@@ -13,9 +13,9 @@ final class TailingOutput {
     private var session: TailingOutputSession?
 
     // Called only on NativeReceiver.queue.
-    func start(localAddress: String, targetAddress: String, phone: TailingPhoneInfo) {
+    func start(localAddress: String, targetAddress: String, phone: TailingPhoneInfo, fps: Int) {
         stop()
-        let run = TailingOutputSession(localAddress: localAddress, targetAddress: targetAddress, phone: phone, log: onLog ?? { _ in })
+        let run = TailingOutputSession(localAddress: localAddress, targetAddress: targetAddress, phone: phone, log: onLog ?? { _ in }, fps: fps)
         session = run
         run.onLog = onLog
         run.onKeyframeRequest = onKeyframeRequest
@@ -43,6 +43,7 @@ final class TailingOutputSession: @unchecked Sendable {
     var onState: ((String) -> Void)?
     var onKeyframeRequest: (() -> Void)?
     private let connection: TailingConnection
+    private let fps: Int
     private let decodeQueue = DispatchQueue(label: "CarWithin.tailing.decode", qos: .userInitiated)
     private let jpegQueue = DispatchQueue(label: "CarWithin.tailing.jpeg", qos: .userInitiated)
     private let condition = NSCondition()
@@ -71,7 +72,8 @@ final class TailingOutputSession: @unchecked Sendable {
     #endif
 
     init(localAddress: String, targetAddress: String, phone: TailingPhoneInfo, log: @escaping (String) -> Void,
-         ports: TailingPorts = .ios, identityProvider: @escaping () throws -> TailingIdentity = TailingIdentity.load) {
+         fps: Int = 20, ports: TailingPorts = .ios, identityProvider: @escaping () throws -> TailingIdentity = TailingIdentity.load) {
+        self.fps = fps
         // TailingConnection invokes log from its own socket workers.
         connection = TailingConnection(localIP: localAddress, targetIP: targetAddress,
             profile: .tailing43, phone: phone, ports: ports, identityProvider: identityProvider, log: log)
@@ -118,10 +120,10 @@ final class TailingOutputSession: @unchecked Sendable {
                         #endif
                     }
                     lastSequence = sequence
-                    nextSend = Date().addingTimeInterval(1.0 / 20)
+                    nextSend = Date().addingTimeInterval(1.0 / Double(fps))
                     if !sentFirst {
                         sentFirst = true
-                        onState?("正在投屏 · 480×272 · JPEG · 最高 20 FPS")
+                        onState?("正在投屏 · 480×272 · JPEG · 最高 \(fps) FPS")
                     }
                 }
             } catch {
@@ -226,7 +228,7 @@ final class TailingOutputSession: @unchecked Sendable {
     private func encode(_ buffer: CVPixelBuffer) {
         condition.lock()
         let now = ProcessInfo.processInfo.systemUptime
-        guard !closed, !failed, !encoding, now - lastEncode >= 1.0 / 20 else { condition.unlock(); return }
+        guard !closed, !failed, !encoding, now - lastEncode >= 1.0 / Double(fps) else { condition.unlock(); return }
         encoding = true; lastEncode = now
         condition.unlock()
         jpegQueue.async { [self] in

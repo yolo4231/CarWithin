@@ -95,13 +95,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let scanWiFiButton = UIButton(type: .system)
     private let reconnectWiFiButton = UIButton(type: .system)
     private let keyConfigButton = UIButton(type: .system)
-    private let marketButton = UIButton(type: .system)
     private let quickActions = UIStackView()
     private let versionFooterLabel = UILabel()
     private var statusTileCards: [UIView] = []
 
     // Settings controls
-    private let frameRateControl = ChoiceMenu(items: ReceiverConfiguration.zeehoFPSOptions.map { "\($0) FPS" })
+    private let frameRateControl = ChoiceMenu(items: ProjectionFrameRates.titles)
     private let iconSizeControl = ChoiceMenu(items: ReceiverConfiguration.iconSizes.map { "\($0.title)（\($0.widthMM) mm）" })
     private let appearanceControl = ChoiceMenu(items: ReceiverConfiguration.Appearance.allCases.map(\.title))
     private let ultraModeControl = ChoiceMenu(items: ReceiverConfiguration.UltraDisplayMode.allCases.map(\.title))
@@ -147,9 +146,6 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var failedAtStepIndex: Int?
     private var failureBadgeText: String?
     private let logView = UITextView()
-    /// 应用市场按应用分类的调试日志（市场 / 红果 / WorkBuddy / 按键）。
-    private let appLogView = UITextView()
-    private var appLogFilterIndex = 0
 
     private static let logTimeFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -237,10 +233,6 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         configureSettingsControls()
         buildMainLayout()
         wireCallbacks()
-        AppDebugLog.shared.onChange = { [weak self] in
-            guard let self, self.appLogView.window != nil else { return }
-            self.refreshAppLogView()
-        }
 
         if #available(iOS 17.0, *) {
             registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _: UITraitCollection) in
@@ -283,7 +275,6 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         audioRouteManager.stopMonitoring()
         wifiPathMonitor.cancel()
         networkStartupTask?.cancel()
-        AppDebugLog.shared.onChange = nil
     }
 
     private func buildMainLayout() {
@@ -381,24 +372,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         keyConfigButton.configuration = keyConfig
         keyConfigButton.addTarget(self, action: #selector(openHandlebarKeyConfig), for: .touchUpInside)
 
-        var marketConfig = UIButton.Configuration.tinted()
-        marketConfig.title = "应用市场"
-        marketConfig.image = UIImage(systemName: "square.grid.2x2.fill", withConfiguration: symConfig)
-        marketConfig.imagePadding = 5
-        marketConfig.cornerStyle = .capsule
-        marketConfig.contentInsets = pillInsets
-        marketConfig.baseBackgroundColor = .systemRed
-        marketConfig.baseForegroundColor = .systemRed
-        marketConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
-            var out = $0; out.font = pillFont; return out
-        }
-        marketButton.configuration = marketConfig
-        marketButton.addTarget(self, action: #selector(openAppMarket), for: .touchUpInside)
-
         quickActions.addArrangedSubview(scanWiFiButton)
         quickActions.addArrangedSubview(reconnectWiFiButton)
         quickActions.addArrangedSubview(keyConfigButton)
-        quickActions.addArrangedSubview(marketButton)
         quickActions.axis = .horizontal
         quickActions.distribution = .fillEqually
         quickActions.spacing = 10
@@ -677,11 +653,6 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             self?.presentSystemAudioPickerIfForeground() ?? false
         }
         receiver.onLog = { [weak self] in self?.log($0) }
-        // 应用市场的日志（含红果核心启动/缺库原因）也进同一份日志，方便上机排查。
-        AppScreenHost.shared.onLog = { [weak self] in self?.log($0) }
-        AppScreenHost.shared.onActiveChange = { [weak self] active in
-            self?.log(active ? "应用市场：已接管仪表画面" : "应用市场：已退出，回到仪表")
-        }
         receiver.onUltraProbeUpdate = { [weak self] report in
             guard let self else { return }
             self.ultraProbeReport = report
@@ -1110,11 +1081,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     private var selectedZeehoFPS: Int {
-        let index = frameRateControl.selectedSegmentIndex
-        let fps = ReceiverConfiguration.zeehoFPSOptions.indices.contains(index)
-            ? ReceiverConfiguration.zeehoFPSOptions[index]
-            : ZeehoOutput.defaultFPS
-        return usesAE3Transport ? min(30, fps) : fps
+        let fps = ProjectionFrameRates.value(at: frameRateControl.selectedSegmentIndex)
+        return fps == 0 ? (usesAE3Transport ? 30 : ZeehoOutput.defaultFPS) : fps
     }
 
     private var selectedUltraMode: ReceiverConfiguration.UltraDisplayMode {
@@ -1178,21 +1146,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     @objc private func enhancedPresetChanged() {
         UserDefaults.zynpg.set(instrumentModel.selectedSegmentIndex, forKey: "enhancedInstrumentModel")
-        updateEnhancedRates()
         updateIdleSummary()
     }
 
     @objc private func saveEnhancedAddress() {
         UserDefaults.zynpg.set(ae3AddressField.text ?? "", forKey: "enhancedAE3Address")
         updateIdleSummary()
-    }
-
-    private func updateEnhancedRates() {
-        let allows60 = !usesAE3Transport
-        if !allows60 && frameRateControl.selectedSegmentIndex == 0 {
-            frameRateControl.selectedSegmentIndex = 1
-        }
-        frameRateControl.setEnabled(allows60, forSegmentAt: 0)
     }
 
     private func handlebarKeyConfigPage() -> HandlebarKeyConfigViewController {
@@ -1204,226 +1163,6 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             self.reloadVisibleSettings()
         }
         return controller
-    }
-
-    @objc private func openAppMarket() { openEvoPlayMarket(nil, from: self) }
-
-    private func presentInstrumentMarket(from presenter: UIViewController) {
-        view.endEditing(true)
-        let host = AppScreenHost.shared
-        if host.isActive {
-            presentAppMarketAlert(from: presenter, message: "应用市场正在仪表上运行。\n把件只有上下键：↑↓ 选择，SET 确认，BACK 逐级返回，市场首页再按 BACK 回到仪表；再按一次 * 短按也能直接退出。")
-            return
-        }
-        host.activate()
-        let core = HongguoCoreBridge.shared
-        let coreLine: String
-        switch core.state {
-        case .running(let port): coreLine = "红果核心已就绪（端口 \(port)）。"
-        case .starting: coreLine = "红果核心正在启动，仪表上会自动继续。"
-        default: coreLine = "红果核心：\(core.state.detail)。"
-        }
-        presentAppMarketAlert(from: presenter, message: "应用市场已投到仪表。\(coreLine)\n把件 * 键短按可随时开合市场（↑↓ 选择、SET 确认、BACK 返回）。\n红果短剧一个入口装下推荐、排行榜与历史观看（仪表左侧栏切换）；登录已并入刷剧：进推荐或点播放时仪表会自动弹出二维码，用手机红果 App 扫码即可，扫完自动接着播。")
-    }
-
-    private func presentAppMarketAlert(from presenter: UIViewController, message: String) {
-        let alert = UIAlertController(title: "应用市场", message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "红果登录", style: .default) { [weak self] _ in
-            self?.presentHongguoLogin(from: presenter)
-        })
-        alert.addAction(UIAlertAction(title: "WorkBuddy", style: .default) { [weak self] _ in
-            self?.presentWorkBuddyPanel(from: presenter)
-        })
-        alert.addAction(UIAlertAction(title: "退出市场", style: .destructive) { _ in
-            AppScreenHost.shared.deactivate()
-        })
-        alert.addAction(UIAlertAction(title: "留在仪表", style: .cancel))
-        presenter.present(alert, animated: true)
-    }
-
-    // MARK: - WorkBuddy（网页版封装）
-
-    /// WorkBuddy 现在是 workbuddy.cn/app 的 WebView 封装：网页负责渲染和业务，
-    /// 这台手机负责登录与输入，仪表负责显示抓下来的画面。
-    private func presentWorkBuddyPanel(from presenter: UIViewController? = nil) {
-        view.endEditing(true)
-        let status = WorkBuddyWeb.shared.statusText
-        let sheet = UIAlertController(
-            title: "WorkBuddy 网页版",
-            message: status.isEmpty ? "已加载 workbuddy.cn/app，画面同步投到仪表。" : status,
-            preferredStyle: .actionSheet
-        )
-        sheet.addAction(UIAlertAction(title: "打开网页（登录 / 输入）", style: .default) { [weak self] _ in
-            self?.presentWorkBuddyWeb()
-        })
-        sheet.addAction(UIAlertAction(title: "语音输入", style: .default) { [weak self] _ in
-            self?.presentWorkBuddyWeb(autoListen: true)
-        })
-        sheet.addAction(UIAlertAction(title: "直接发一条文字", style: .default) { [weak self] _ in
-            self?.presentWorkBuddyTextCommand()
-        })
-        sheet.addAction(UIAlertAction(title: "重新加载网页", style: .default) { _ in
-            WorkBuddyWeb.shared.reload()
-            AppScreenHost.shared.openWorkBuddy()
-        })
-        sheet.addAction(UIAlertAction(title: "清除网页登录", style: .destructive) { [weak self] _ in
-            WorkBuddyWeb.shared.reset()
-            self?.presentAppMarketNotice(title: "已清除",
-                                         message: "网页数据（含登录态）已清除，下次打开需要重新登录。")
-        })
-        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
-        if let popover = sheet.popoverPresentationController {
-            popover.sourceView = view
-            popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
-        }
-        (presenter ?? self).present(sheet, animated: true)
-    }
-
-    /// 打开手机端网页窗口，并把仪表切到 WorkBuddy 投屏页。
-    private func presentWorkBuddyWeb(autoListen: Bool = false) {
-        view.endEditing(true)
-        WorkBuddyWeb.shared.start()
-        AppScreenHost.shared.openWorkBuddy()
-        let controller = WorkBuddyWebController()
-        controller.autoListenOnAppear = autoListen
-        controller.modalPresentationStyle = .fullScreen
-        present(controller, animated: true)
-    }
-
-    private func presentWorkBuddyBind() {
-        let host = WorkBuddyHost.shared
-        let alert = UIAlertController(title: "绑定 WorkBuddy 账号",
-                                      message: "账号与令牌只存在本机 Keychain，不经过任何中转服务。",
-                                      preferredStyle: .alert)
-        alert.addTextField { field in
-            field.placeholder = "账号（手机号 / 邮箱）"
-            field.text = host.account?.account
-            field.autocapitalizationType = .none
-        }
-        alert.addTextField { field in
-            field.placeholder = "访问令牌 / API Key"
-            field.isSecureTextEntry = true
-            field.text = host.account?.token
-        }
-        alert.addTextField { field in
-            field.placeholder = "昵称（可选，显示在仪表上）"
-            field.text = host.account?.nickname
-        }
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "保存", style: .default) { [weak self, weak alert] _ in
-            let fields = alert?.textFields ?? []
-            let name = fields.count > 0 ? (fields[0].text ?? "") : ""
-            let token = fields.count > 1 ? (fields[1].text ?? "") : ""
-            let nickname = fields.count > 2 ? (fields[2].text ?? "") : ""
-            if let error = WorkBuddyHost.shared.bind(account: name, token: token, nickname: nickname) {
-                self?.presentAppMarketNotice(title: "绑定失败", message: error)
-            } else {
-                self?.presentAppMarketNotice(title: "已绑定", message: "仪表 WorkBuddy 页会显示登录账号")
-            }
-        })
-        present(alert, animated: true)
-    }
-
-    private func presentWorkBuddyGateway() {
-        let host = WorkBuddyHost.shared
-        let alert = UIAlertController(title: "AI 网关",
-                                      message: "OpenAI 兼容接口，填 https 地址；留空则只执行本机指令。",
-                                      preferredStyle: .alert)
-        alert.addTextField { field in
-            field.placeholder = "https://api.example.com/v1"
-            field.text = host.account?.gateway
-            field.keyboardType = .URL
-            field.autocapitalizationType = .none
-        }
-        alert.addTextField { field in
-            field.placeholder = "模型名，例如 gpt-4o-mini"
-            field.text = host.account?.model
-            field.autocapitalizationType = .none
-        }
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "保存", style: .default) { [weak self, weak alert] _ in
-            let fields = alert?.textFields ?? []
-            let url = fields.count > 0 ? (fields[0].text ?? "") : ""
-            let model = fields.count > 1 ? (fields[1].text ?? "") : ""
-            if let error = WorkBuddyHost.shared.updateGateway(url, model: model) {
-                self?.presentAppMarketNotice(title: "保存失败", message: error)
-            } else {
-                self?.presentAppMarketNotice(title: "已保存", message: url.isEmpty ? "已关闭 AI 问答" : "语音长句会转给该网关")
-            }
-        })
-        present(alert, animated: true)
-    }
-
-    private func presentWorkBuddyTextCommand() {
-        let alert = UIAlertController(title: "文字指令",
-                                      message: "和语音走同一套指令表，识别不准时用这个兜底。",
-                                      preferredStyle: .alert)
-        alert.addTextField { field in
-            field.placeholder = "例如：打开红果短剧"
-        }
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "发送", style: .default) { [weak self, weak alert] _ in
-            let text = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { return }
-            AppScreenHost.shared.openWorkBuddy()
-            WorkBuddyHost.shared.submit(text)
-            self?.presentAppMarketNotice(title: "已发送", message: "结果会显示在仪表 WorkBuddy 页")
-        })
-        present(alert, animated: true)
-    }
-
-    /// 仪表不方便输手机号和验证码，登录动作放在 iPhone 上完成。
-    private func presentHongguoLogin(from presenter: UIViewController? = nil) {
-        let alert = UIAlertController(title: "登录红果", message: "输入手机号，验证码会发到这台手机", preferredStyle: .alert)
-        alert.addTextField { field in
-            field.placeholder = "手机号"
-            field.keyboardType = .numberPad
-            field.textContentType = .telephoneNumber
-        }
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "发送验证码", style: .default) { [weak self, weak alert] _ in
-            let phone = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard phone.count >= 6 else {
-                self?.presentAppMarketNotice(title: "手机号无效", message: "请检查后重试")
-                return
-            }
-            AppScreenHost.shared.requestSMSCode(phone: phone) { error in
-                guard let self else { return }
-                if let error {
-                    self.presentAppMarketNotice(title: "验证码发送失败", message: error)
-                } else {
-                    self.presentHongguoCodeEntry(phone: phone)
-                }
-            }
-        })
-        (presenter ?? self).present(alert, animated: true)
-    }
-
-    private func presentHongguoCodeEntry(phone: String) {
-        let alert = UIAlertController(title: "输入验证码", message: "已向 \(phone) 发送验证码", preferredStyle: .alert)
-        alert.addTextField { field in
-            field.placeholder = "短信验证码"
-            field.keyboardType = .numberPad
-            field.textContentType = .oneTimeCode
-        }
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "登录", style: .default) { [weak self, weak alert] _ in
-            let code = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !code.isEmpty else { return }
-            AppScreenHost.shared.loginWithPhone(phone: phone, code: code) { error in
-                guard let self else { return }
-                if let error {
-                    self.presentAppMarketNotice(title: "登录失败", message: error)
-                }
-            }
-        })
-        present(alert, animated: true)
-    }
-
-    private func presentAppMarketNotice(title: String, message: String) {
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "好", style: .default))
-        present(alert, animated: true)
     }
 
     @objc private func openHandlebarKeyConfig() {
@@ -2162,10 +1901,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             guard let self, self.running, self.localStartupID == startupID else { return }
             if LANSimulator.isActive {
                 // PC 上没有真正的车机，iOS 无处建立 CarPlay 会话；这里不再走 iAP2，
-                // 否则 30 秒等不到控制连接就会把整条推流关掉。应用市场/WorkBuddy 画面
-                // 由 ZeehoOutput 自绘直接推给 PC，不影响调试。
+                // 模拟器直接显示仪表画面。
                 self.probeStep = .controlConnected
-                self.log("局域网投屏模拟器：跳过 CarPlay 会话（PC 端无车机），直接推应用画面")
+                self.log("局域网投屏模拟器：跳过 CarPlay 会话（PC 端无车机），直接推仪表画面")
                 self.refreshConnectionSteps()
                 return
             }
@@ -2512,7 +2250,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     private func saveDisplaySettings() {
         let defaults = UserDefaults.zynpg
-        defaults.set(selectedZeehoFPS, forKey: "zeehoTargetFPS")
+        defaults.set(ProjectionFrameRates.value(at: frameRateControl.selectedSegmentIndex), forKey: "zeehoTargetFPS")
         defaults.set(iconWidthMM, forKey: "widthPhysicalMM")
     }
 
@@ -2682,7 +2420,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                     .guide("3. 这里填 PC 地址并启用", icon: ("3.circle.fill", .systemBlue),
                            "点「PC 地址」填上一步的 PC IP，打开开关后回主界面点启动，画面会推到 PC。"),
                     .guide("4. PC 键盘当把件", icon: ("4.circle.fill", .systemBlue),
-                           "Soft_Tool 窗口里 ↑↓ 移动、Enter 确认、Esc 返回、M 开合应用市场。")
+                           "Soft_Tool 窗口里 ↑↓ 移动、Enter 确认、Esc 返回。")
                 ])
             ]
             if let local = LANSimulator.localAddress {
@@ -2754,8 +2492,6 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     private func log(_ message: String) {
-        // 按应用归类写一份，设置页的「应用市场日志」与系统 os_log 都能看到。
-        AppDebugLog.shared.logAuto(message)
         let timestamp = Self.logTimeFormatter.string(from: Date())
         lines.append("\(timestamp)  \(message)")
         if lines.count > 200 { lines.removeFirst(lines.count - 200) }
@@ -2789,9 +2525,8 @@ extension ReceiverViewController {
 
 
 
-        let savedFPS = defaults.object(forKey: "zeehoTargetFPS") as? Int ?? ZeehoOutput.defaultFPS
-        frameRateControl.selectedSegmentIndex = ReceiverConfiguration.zeehoFPSOptions.firstIndex(of: savedFPS) ?? 0
-        updateEnhancedRates()
+        let savedFPS = defaults.object(forKey: "zeehoTargetFPS") as? Int ?? 0
+        frameRateControl.selectedSegmentIndex = ProjectionFrameRates.index(for: savedFPS)
         let savedWidth = defaults.object(forKey: "widthPhysicalMM") as? Int ?? CarPlayInfo.defaultWidthPhysicalMM
         iconSizeControl.selectedSegmentIndex = ReceiverConfiguration.iconSizes.firstIndex { $0.widthMM == savedWidth } ?? 1
         [frameRateControl, iconSizeControl].forEach {
@@ -2941,7 +2676,7 @@ extension ReceiverViewController {
                     .control("CarPlay 图标大小", icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl),
                     .control("CarPlay 外观", icon: ("circle.lefthalf.filled", .systemBlue), appearanceControl)
                 ]),
-                SettingsSection("调试（默认关闭）", footer: "「局域网投屏模拟器」打开后，1024×600 画面推到同一局域网的 PC（Soft_Tool 勾选「极核投屏模拟器」并启动），不需要极核仪表和极核热点，用来调试应用市场与 WorkBuddy；关闭后恢复实车仪表。", [
+                SettingsSection("调试（默认关闭）", footer: "「局域网投屏模拟器」打开后，1024×600 画面推到同一局域网的 PC（Soft_Tool 勾选「极核投屏模拟器」并启动），不需要极核仪表和极核热点，用于调试仪表输出；关闭后恢复实车仪表。", [
                     .control("局域网投屏模拟器", icon: ("desktopcomputer", .systemIndigo), lanSimulatorSwitch),
                     .page("模拟器地址", icon: ("network", .systemTeal), detail: {
                         LANSimulator.isActive ? "\(LANSimulator.host):\(LANSimulator.port) · 已启用"
@@ -2956,9 +2691,7 @@ extension ReceiverViewController {
                         self.identity != nil ? self.identitySourceLabel : "未导入"
                     }) { [unowned self] in self.identityPage() },
                     .page("运行日志", icon: ("doc.text.fill", .systemGray)) { [unowned self] in self.logPage() },
-                    .page("应用市场日志", icon: ("square.grid.2x2.fill", .systemPurple), detail: {
-                        "市场 / 红果 / WorkBuddy / 按键 · \(AppDebugLog.shared.recent().count) 条"
-                    }) { [unowned self] in self.appLogPage() }
+
                 ])
             ]
         }
@@ -3553,58 +3286,6 @@ extension ReceiverViewController {
         return controller
     }
 
-    /// 应用市场专用日志页：按 市场 / 红果 / WorkBuddy / 按键 分类过滤。
-    private func appLogPage() -> SettingsPageController {
-        let filter = UISegmentedControl(items: ["全部", "市场", "红果", "WorkBuddy", "按键"])
-        filter.selectedSegmentIndex = appLogFilterIndex
-        filter.addTarget(self, action: #selector(appLogFilterChanged(_:)), for: .valueChanged)
-
-        appLogView.isEditable = false
-        appLogView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        appLogView.backgroundColor = .secondarySystemBackground
-        appLogView.layer.cornerRadius = 12
-        appLogView.heightAnchor.constraint(equalToConstant: 380).isActive = true
-
-        let stack = UIStackView(arrangedSubviews: [filter, appLogView])
-        stack.axis = .vertical
-        stack.spacing = 8
-
-        let controller = page("应用市场日志") { [unowned self] in
-            [
-                SettingsSection(footer: "每个应用独立分类，同时写入系统 os_log（subsystem: local.zynpg.jh.appmarket），可用 syslog 抓取。", [.view(stack)]),
-                SettingsSection([
-                    .action("复制当前分类日志", icon: ("doc.on.doc.fill", .systemBlue)) { [unowned self] in
-                        UIPasteboard.general.string = AppDebugLog.shared.text(filter: self.selectedAppLogFilter())
-                        self.alert("已复制", "当前分类日志已复制到剪贴板。")
-                    },
-                    .action("清空应用市场日志", icon: ("trash.fill", .systemRed), destructive: true) { [unowned self] in
-                        AppDebugLog.shared.clear()
-                        self.refreshAppLogView()
-                    }
-                ])
-            ]
-        }
-        controller.onAppear = { [unowned self] in self.refreshAppLogView() }
-        return controller
-    }
-
-    private func selectedAppLogFilter() -> Set<AppLogCategory>? {
-        guard appLogFilterIndex > 0 else { return nil }
-        return [AppLogCategory.allCases[appLogFilterIndex - 1]]
-    }
-
-    @objc private func appLogFilterChanged(_ sender: UISegmentedControl) {
-        appLogFilterIndex = sender.selectedSegmentIndex
-        refreshAppLogView()
-    }
-
-    private func refreshAppLogView() {
-        appLogView.text = AppDebugLog.shared.text(filter: selectedAppLogFilter())
-        if !appLogView.text.isEmpty {
-            appLogView.scrollRangeToVisible(NSRange(location: appLogView.text.utf16.count - 1, length: 1))
-        }
-    }
-
     private func logPage() -> SettingsPageController {
         let controller = page("运行日志") { [unowned self] in
             [
@@ -3785,8 +3466,7 @@ extension ReceiverViewController: UIDocumentPickerDelegate {
 @MainActor
 public final class ZYNPGSession {
     public enum Page {
-        case display, telemetry, navigation, automation, controls, wifi, settings, market
-        case marketEntry(String)
+        case display, telemetry, navigation, automation, controls, wifi, settings
     }
 
     private let receiver = ReceiverViewController()
@@ -3816,20 +3496,6 @@ public final class ZYNPGSession {
         receiver.deactivateEngine()
     }
 
-    public struct MarketItem {
-        public let id: String
-        public let title: String
-        public let detail: String
-        public let icon: String
-    }
-
-    public static var marketItems: [MarketItem] {
-        AppMarketCatalog.entries.map { item in
-            let detail = item.id == "hongguo" && !HongguoCoreBridge.shared.symbolsResolved ? "红果核心未安装" : item.subtitle
-            return MarketItem(id: item.id, title: item.title, detail: detail, icon: item.symbolName)
-        }
-    }
-
     public func show(_ page: Page, from presenter: UIViewController) {
         receiver.showEvoPlayPage(page, from: presenter)
     }
@@ -3845,36 +3511,8 @@ extension ReceiverViewController {
         audioRouteManager.stopMonitoring()
     }
 
-    private func openEvoPlayMarket(_ id: String?, from presenter: UIViewController) {
-        guard running && (zeehoPhase == .streaming || LANSimulator.isActive) else {
-            let alert = UIAlertController(title: "仪表应用市场", message: "极核增强方案开始出画后，即可将应用市场投到仪表。", preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "好", style: .default))
-            presenter.present(alert, animated: true)
-            return
-        }
-        guard let id else {
-            presentInstrumentMarket(from: presenter)
-            return
-        }
-        if id == "hongguo", !HongguoCoreBridge.shared.symbolsResolved {
-            let alert = UIAlertController(title: "红果短剧", message: "当前版本缺少红果播放核心。", preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "好", style: .default))
-            presenter.present(alert, animated: true)
-            return
-        }
-        AppScreenHost.shared.openEntry(id: id)
-    }
-
     fileprivate func showEvoPlayPage(_ page: ZYNPGSession.Page, from presenter: UIViewController) {
         loadViewIfNeeded()
-        if case .market = page {
-            openEvoPlayMarket(nil, from: presenter)
-            return
-        }
-        if case .marketEntry(let id) = page {
-            openEvoPlayMarket(id, from: presenter)
-            return
-        }
         let root = rootSettingsPage()
         let target: UIViewController
         switch page {
@@ -3909,7 +3547,7 @@ extension ReceiverViewController {
         case .telemetry: target = obdPage()
         case .controls: target = handlebarKeyConfigPage()
         case .wifi: target = presetsPage()
-        case .settings, .market, .marketEntry: target = root
+        case .settings: target = root
         }
         let navigation = UINavigationController(rootViewController: target)
         target.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self, weak navigation] _ in

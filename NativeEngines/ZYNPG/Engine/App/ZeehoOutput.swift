@@ -51,8 +51,6 @@ final class ZeehoOutput {
     private var keyMap: ZeehoKeyMapConfig = ZeehoKeyMapConfig.load()
     private var telemetryProvider: TelemetryProvider?
     private var fusionOverlayProvider: FusionOverlayProvider?
-    /// 应用市场前台时由 `AppScreenHost` 提供整屏画面。
-    private var appScreenProvider: (() -> CVPixelBuffer?)?
     private var session: Session?
 
     deinit { stop() }
@@ -76,11 +74,6 @@ final class ZeehoOutput {
         session?.setFusionOverlayProvider(provider)
     }
 
-    func setAppScreenProvider(_ provider: (() -> CVPixelBuffer?)?) {
-        configLock.withLock { appScreenProvider = provider }
-        session?.setAppScreenProvider(provider)
-    }
-
     func updateKeyMap(_ newMap: ZeehoKeyMapConfig) {
         configLock.withLock { keyMap = newMap }
         session?.updateKeyMap(newMap)
@@ -98,9 +91,9 @@ final class ZeehoOutput {
                requestAltKeyframe: @escaping () -> Void = {},
                onControl: ((CarPlayControl) -> Void)? = nil) {
         stop()
-        let (initialMode, initialProvider, initialFusionProvider, storedMap, initialAppProvider) = configLock.withLock {
+        let (initialMode, initialProvider, initialFusionProvider, storedMap) = configLock.withLock {
             if let keyMap { self.keyMap = keyMap }
-            return (ultraMode, telemetryProvider, fusionOverlayProvider, self.keyMap, appScreenProvider)
+            return (ultraMode, telemetryProvider, fusionOverlayProvider, self.keyMap)
         }
         let resolvedMap: ZeehoKeyMapConfig = keyMap ?? {
             var m = storedMap
@@ -118,7 +111,6 @@ final class ZeehoOutput {
                            requestKeyframe: requestKeyframe, requestAltKeyframe: requestAltKeyframe,
                            onControl: onControl)
         session = next
-        next.setAppScreenProvider(initialAppProvider)
         next.start()
     }
 
@@ -448,8 +440,6 @@ final class ZeehoOutput {
         private var ultraMode: ReceiverConfiguration.UltraDisplayMode
         private var telemetryProvider: TelemetryProvider?
         private var fusionOverlayProvider: FusionOverlayProvider?
-        /// 应用市场前台时提供整屏画面，优先级高于所有仪表模式。
-        private var appScreenProvider: (() -> CVPixelBuffer?)?
         private let ultraRenderer = ZeehoUltraRenderer()
 
         init(queue: DispatchQueue, altQueue: DispatchQueue, localAddress: String, targetAddress: String,
@@ -467,7 +457,7 @@ final class ZeehoOutput {
             self.localAddress = localAddress
             self.targetAddress = targetAddress
             self.phone = phone
-            self.targetFPS = max(15, min(transport == nil ? 60 : 30, targetFPS))
+            self.targetFPS = max(15, min(60, targetFPS))
             self.transport = transport
             self.keyControlEnabled = keyControlEnabled
             self.ultraMode = ultraMode
@@ -516,10 +506,6 @@ final class ZeehoOutput {
 
         func setFusionOverlayProvider(_ provider: FusionOverlayProvider?) {
             lock.withLock { fusionOverlayProvider = provider }
-        }
-
-        func setAppScreenProvider(_ provider: (() -> CVPixelBuffer?)?) {
-            lock.withLock { appScreenProvider = provider }
         }
 
         private func handleKeyEvent(_ event: ZeehoKeyEvent) {
@@ -584,16 +570,14 @@ final class ZeehoOutput {
                         var nextFrame = ProcessInfo.processInfo.systemUptime
                         while active {
                             try current.checkHealth()
-                            let (mode, provider, fusionProvider, appProvider) = lock.withLock {
-                                (ultraMode, telemetryProvider, fusionOverlayProvider, appScreenProvider)
+                            let (mode, provider, fusionProvider) = lock.withLock {
+                                (ultraMode, telemetryProvider, fusionOverlayProvider)
                             }
-                            // 应用前台时整屏由应用自己绘制，不再要求 CarPlay 主画面就绪。
-                            let appFrame = appProvider?()
                             let requiresMainFrame = (mode == .overlayBar || mode == .off)
-                            // 模拟器模式没有 CarPlay 画面源，未进应用市场时用占位帧顶着，
+                            // 模拟器模式没有 CarPlay 画面源，使用占位帧，
                             // 否则一直不发帧，PC 侧 6 秒拉不到帧就会把会话关掉。
                             let idleFallback = LANSimulator.isActive
-                            if appFrame == nil && requiresMainFrame && !idleFallback && mainSlot.currentLatest() == nil {
+                            if requiresMainFrame && !idleFallback && mainSlot.currentLatest() == nil {
                                 Thread.sleep(forTimeInterval: 0.01)
                                 continue
                             }
@@ -604,7 +588,6 @@ final class ZeehoOutput {
                             guard active else { break }
 
                             let buildFrame: () -> CVPixelBuffer? = {
-                                if let appFrame { return appFrame }
                                 // 局域网模拟器没有 CarPlay 画面源：所有仪表模式都要有兜底帧。
                                 // 否则 .overlayBar / .off 会因为 mainSlot 为空而编码不出首帧，
                                 // 3 秒恢复超时后 close() 发「停止投屏」→ PC early eof → 重新探针，
@@ -656,15 +639,11 @@ final class ZeehoOutput {
                                 encodeFrameBuffer($0, at: ProcessInfo.processInfo.systemUptime, forceKeyframe: first)
                             }
                             let statusLabel: String
-                            if appFrame != nil {
-                                statusLabel = "正在投屏 · 应用市场 · \(targetFPS) FPS"
-                            } else {
-                                switch mode {
-                                case .fusionMap: statusLabel = "正在投屏 · 融合地图仪表 · \(targetFPS) FPS"
-                                case .fullCluster: statusLabel = "正在投屏 · 全屏数字仪表 · \(targetFPS) FPS"
-                                case .overlayBar: statusLabel = "正在投屏 · CarPlay + 悬浮条 · \(targetFPS) FPS"
-                                case .off: statusLabel = "正在投屏 · \(size.width)×\(size.height) · \(targetFPS) FPS"
-                                }
+                            switch mode {
+                            case .fusionMap: statusLabel = "正在投屏 · 融合地图仪表 · \(targetFPS) FPS"
+                            case .fullCluster: statusLabel = "正在投屏 · 全屏数字仪表 · \(targetFPS) FPS"
+                            case .overlayBar: statusLabel = "正在投屏 · CarPlay + 悬浮条 · \(targetFPS) FPS"
+                            case .off: statusLabel = "正在投屏 · \(size.width)×\(size.height) · \(targetFPS) FPS"
                             }
                             guard let result else {
                                 var recovered = buildFrame().flatMap {
@@ -789,7 +768,7 @@ final class ZeehoOutput {
             }
         }
 
-        /// 模拟器模式的占位画面：应用市场没打开、也没有 CarPlay 帧时推这一帧。
+        /// 模拟器模式的占位画面：没有 CarPlay 帧时推这一帧。
         /// 只画一次并缓存，之后每帧直接复用同一个像素缓冲。
         private var simulatorIdleFrame: CVPixelBuffer?
 
@@ -826,7 +805,7 @@ final class ZeehoOutput {
             (title as NSString).draw(at: CGPoint(x: box.minX + 40, y: box.minY + 46),
                 withAttributes: [.font: UIFont.systemFont(ofSize: 30, weight: .semibold),
                                  .foregroundColor: UIColor.white])
-            let hint = "PC 端 —— ↑↓ 选择 · Enter 确认 · Esc 返回 · M 打开应用市场"
+            let hint = "PC 端 —— ↑↓ 选择 · Enter 确认 · Esc 返回"
             (hint as NSString).draw(at: CGPoint(x: box.minX + 40, y: box.minY + 104),
                 withAttributes: [.font: UIFont.systemFont(ofSize: 20, weight: .regular),
                                  .foregroundColor: UIColor(white: 1, alpha: 0.62)])

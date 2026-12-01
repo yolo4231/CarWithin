@@ -6,17 +6,16 @@ import VideoToolbox
 final class NinebotOutput {
     static let width = 848
     static let height = 480
-    static let fps = 30
 
     private let queue = DispatchQueue(label: "CarWithin.ninebot", qos: .userInitiated)
     private var session: Session?
 
     deinit { stop() }
 
-    func start(localAddress: String, targetAddress: String, onState: @escaping (String) -> Void,
+    func start(localAddress: String, targetAddress: String, fps: Int, onState: @escaping (String) -> Void,
                onLog: @escaping (String) -> Void, requestKeyframe: @escaping () -> Void) {
         stop()
-        let next = Session(queue: queue, onState: onState, onLog: onLog, requestKeyframe: requestKeyframe)
+        let next = Session(queue: queue, fps: fps, onState: onState, onLog: onLog, requestKeyframe: requestKeyframe)
         session = next
         queue.async { next.start(localAddress, targetAddress) }
     }
@@ -35,6 +34,7 @@ final class NinebotOutput {
 
     private final class Session: @unchecked Sendable {
         let queue: DispatchQueue
+        let fps: Int
         let onState: (String) -> Void
         let onLog: (String) -> Void
         let requestKeyframe: () -> Void
@@ -68,9 +68,10 @@ final class NinebotOutput {
         private var sentPicture = false
         private var status = ""
 
-        init(queue: DispatchQueue, onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
+        init(queue: DispatchQueue, fps: Int, onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
              requestKeyframe: @escaping () -> Void) {
             self.queue = queue
+            self.fps = fps
             self.onState = onState
             self.onLog = onLog
             self.requestKeyframe = requestKeyframe
@@ -84,9 +85,9 @@ final class NinebotOutput {
                 video = try NinebotUDPSocket(localIP: local, localPort: videoPort, remoteIP: target, remotePort: videoPort)
                 control = try NinebotUDPSocket(localIP: local, localPort: controlPort, remoteIP: target, remotePort: controlPort)
                 report("等待九号仪表回应…")
-                onLog("九号 5 寸：UDP 5012/5013 · 848×480 · H.264 Baseline · 30 FPS")
+                onLog("九号 5 寸：UDP 5012/5013 · 848×480 · H.264 Baseline · 最高 \(fps) FPS")
                 let timer = DispatchSource.makeTimerSource(queue: queue)
-                timer.schedule(deadline: .now(), repeating: .milliseconds(33), leeway: .milliseconds(3))
+                timer.schedule(deadline: .now(), repeating: .nanoseconds(1_000_000_000 / fps), leeway: .milliseconds(3))
                 timer.setEventHandler { [weak self] in self?.tick() }
                 self.timer = timer
                 timer.resume()
@@ -214,7 +215,7 @@ final class NinebotOutput {
                 if encoder == nil {
                     guard now - lastCodecFailure >= 0.5 else { return nil }
                     encoder = try H264Encoder(width: NinebotOutput.width, height: NinebotOutput.height,
-                                              fps: NinebotOutput.fps, bitrate: 1_500_000) { [weak self] result in
+                                              fps: fps, bitrate: 1_500_000) { [weak self] result in
                         guard let self else { return }
                         self.lock.withLock { self.encoded = result }
                     }

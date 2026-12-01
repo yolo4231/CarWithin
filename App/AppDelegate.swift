@@ -87,12 +87,10 @@ private final class EvoPlayTabs: UITabBarController {
             cast = session.controller
         }
         let instrument = instrumentPage()
-        let apps = appsPage()
         let settings = settingsPage()
         viewControllers = [
             navigation(cast, "投屏", "display"),
             navigation(instrument, "仪表", "gauge.with.dots.needle.50percent"),
-            navigation(apps, "应用", "square.grid.2x2"),
             navigation(settings, "设置", "gearshape")
         ]
         cast.loadViewIfNeeded()
@@ -152,20 +150,6 @@ private final class EvoPlayTabs: UITabBarController {
                     else { self?.evoplay?.showKeyMapping(from: page) }
                 }
             ])
-        ])
-    }
-
-    private func appsPage() -> EvoPlayDirectory {
-        let entries = ZYNPGSession.marketItems.map { entry in
-            EvoPlayDirectory.Row(entry.title, entry.icon, entry.detail) { [weak self] in
-                self?.showEnhanced(.marketEntry(entry.id), from: $0)
-            }
-        }
-        return EvoPlayDirectory(title: "仪表应用", sections: [
-            .init(title: "应用市场", rows: [
-                .init("投屏到仪表", "square.grid.2x2", "通过车把按键选择和退出应用") { [weak self] in self?.showEnhanced(.market, from: $0) }
-            ]),
-            .init(title: "应用目录", rows: entries)
         ])
     }
 

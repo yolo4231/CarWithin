@@ -86,7 +86,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var localStartupID: UUID?
     private let aspectRatioControl = ChoiceMenu(items: ["预设比例"] + ReceiverConfiguration.aspectRatios.map(\.title))
     private let resolutionControl = ChoiceMenu(items: ReceiverConfiguration.resolutions.map { "\($0.label)（\($0.width)×\($0.height)）" })
-    private let frameRateControl = ChoiceMenu(items: ["自动", "30 FPS", "60 FPS"])
+    private let frameRateControl = ChoiceMenu(items: ProjectionFrameRates.titles)
     private let codecControl = ChoiceMenu(items: ["自动", "H.264", "H.265"])
     /// 0 = follow the head unit's screen, 1 = the fixed resolution.
     private let sizeModeControl = ChoiceMenu(items: ["跟随车机", "固定尺寸"])
@@ -187,8 +187,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let headUnitOutput = ReceiverViewController.makeOutputMenu()
     private let homeOutput = ReceiverViewController.makeOutputMenu()
     private let zeehoImplementation = ChoiceMenu(items: ["兼容模式 · 1024×480", "全屏模式 · 1024×600"])
-    private let ae3OutputRate = ChoiceMenu(items: ["25 FPS", "30 FPS"])
-    private let zynpgOutputRate = ChoiceMenu(items: ["25 FPS", "30 FPS", "60 FPS"])
+    private let instrumentRate = ChoiceMenu(items: ProjectionFrameRates.titles)
     private let castPreview = CastPreviewView()
     private let castSteps = CastStepsView()
     private enum HeadUnitOutput: Int {
@@ -222,14 +221,53 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
     }
     private var outputMode: HeadUnitOutput { HeadUnitOutput(rawValue: headUnitOutput.selectedSegmentIndex) ?? .browser }
+    private var instrumentRateKey: String {
+        if outputMode == .zeeho, zeehoImplementation.selectedSegmentIndex == 1 { return "zeehoFullFPS" }
+        return "instrumentFPS.\(outputMode.rawValue)"
+    }
+
+    private var instrumentRateOverride: Int? {
+        let fps = ProjectionFrameRates.value(at: instrumentRate.selectedSegmentIndex)
+        return fps == 0 ? nil : fps
+    }
+
+    private var instrumentOutputFPS: Int {
+        if let instrumentRateOverride { return instrumentRateOverride }
+        switch outputMode {
+        case .tailing: return TailingDisplayProfile.tailing43.outputFPS
+        case .zeeho: return zeehoImplementation.selectedSegmentIndex == 1 ? 30 : TailingDisplayProfile.zeeho62.outputFPS
+        case .zeehoAE3Pro: return TailingDisplayProfile.zeehoAE3Pro.outputFPS
+        default: return 30
+        }
+    }
+
     private var selectedZeehoProfile: TailingDisplayProfile? {
+        guard var profile = outputMode.zeehoProfile else { return nil }
         if outputMode == .zeeho, zeehoImplementation.selectedSegmentIndex == 1 {
-            return .zynpg62(fps: [25, 30, 60][zynpgOutputRate.selectedSegmentIndex])
+            return .zynpg62(fps: instrumentOutputFPS)
         }
-        if outputMode == .zeehoAE3Pro, ae3OutputRate.selectedSegmentIndex == 0 {
-            return TailingDisplayProfile(width: 1024, height: 480, outputFPS: 25, isZeeho: true, usesInstrumentDimensions: true)
+        profile.outputFPS = instrumentOutputFPS
+        return profile
+    }
+
+    private func loadInstrumentRate() {
+        let defaults = UserDefaults.standard
+        var fps = defaults.object(forKey: instrumentRateKey) as? Int
+        if fps == nil && outputMode == .zeehoAE3Pro,
+           let old = defaults.object(forKey: "ae3OutputRate") as? Int {
+            fps = old == 0 ? 25 : 30
         }
-        return outputMode.zeehoProfile
+        if fps == nil && outputMode == .zeeho, zeehoImplementation.selectedSegmentIndex == 1,
+           let old = defaults.object(forKey: "zynpgOutputRate") as? Int, (0...2).contains(old) {
+            fps = [25, 30, 60][old]
+        }
+        instrumentRate.selectedSegmentIndex = ProjectionFrameRates.index(for: fps ?? 0)
+    }
+
+    @objc private func instrumentRateChanged() {
+        UserDefaults.standard.set(ProjectionFrameRates.value(at: instrumentRate.selectedSegmentIndex), forKey: instrumentRateKey)
+        refreshSessionStages()
+        reloadVisibleSettings()
     }
     private let carLifeAddressField = UITextField()
     private let carLifeStatus = StatusLabel()
@@ -793,7 +831,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         let defaults = UserDefaults.standard
         defaults.set(resolutionControl.selectedSegmentIndex, forKey: "displayResolutionIndex")
         defaults.set(aspectRatioControl.selectedTitle, forKey: "displayAspectRatio")
-        defaults.set([0, 30, 60][max(0, frameRateControl.selectedSegmentIndex)], forKey: "displayMaxFPS")
+        defaults.set(ProjectionFrameRates.value(at: frameRateControl.selectedSegmentIndex), forKey: "displayMaxFPS")
         defaults.set(["auto", "h264", "h265"][max(0, codecControl.selectedSegmentIndex)], forKey: "videoCodec")
         defaults.set(sizeModeControl.selectedSegmentIndex, forKey: "displaySizeMode")
         defaults.set(ReceiverConfiguration.iconSizes[max(0, iconSizeControl.selectedSegmentIndex)].widthMM, forKey: "widthPhysicalMM")
@@ -813,17 +851,17 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         if let profile = selectedZeehoProfile {
             let icon = ReceiverConfiguration.iconSizes[max(0, iconSizeControl.selectedSegmentIndex)].widthMM
             return DisplayPlan(width: profile.width, height: profile.height,
-                               fps: profile.usesZYNPGTransport ? profile.outputFPS : 30, codec: .h264, iconWidthMM: icon)
+                               fps: max(30, instrumentRateOverride ?? (profile.usesZYNPGTransport ? profile.outputFPS : 30)), codec: .h264, iconWidthMM: icon)
         }
         if outputMode == .ninebot {
             let icon = ReceiverConfiguration.iconSizes[max(0, iconSizeControl.selectedSegmentIndex)].widthMM
             return DisplayPlan(width: NinebotOutput.width, height: NinebotOutput.height,
-                               fps: NinebotOutput.fps, codec: .h264, iconWidthMM: icon)
+                               fps: max(30, instrumentRateOverride ?? 30), codec: .h264, iconWidthMM: icon)
         }
         if outputMode == .tailing {
             // CarPlay requires at least 320 per side; render 2× the instrument then downsample.
             let icon = ReceiverConfiguration.iconSizes[max(0, iconSizeControl.selectedSegmentIndex)].widthMM
-            return DisplayPlan(width: 960, height: 544, fps: 30, codec: .h264, iconWidthMM: icon)
+            return DisplayPlan(width: 960, height: 544, fps: max(30, instrumentRateOverride ?? 30), codec: .h264, iconWidthMM: icon)
         }
         let cap = selectedResolution()
         let portrait = UIDevice.current.userInterfaceIdiom == .pad && orientationControl.selectedSegmentIndex == 1
@@ -846,14 +884,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 maxWidth: outputMode == .browser ? 3840 : 1920,
                 maxHeight: outputMode == .browser ? 3840 : 1080)
         }
-        var fps: Int
-        switch frameRateControl.selectedSegmentIndex {
-        case 1: fps = 30
-        case 2: fps = 60
-        default: fps = screen.map { (1..<45).contains($0.refreshHz) ? 30 : 60 } ?? 60
-        }
+        let preferredFPS = ProjectionFrameRates.value(at: frameRateControl.selectedSegmentIndex)
+        let automaticFPS = screen.map { (1..<45).contains($0.refreshHz) ? 30 : 60 } ?? (outputMode == .browser ? 60 : 30)
+        var fps = preferredFPS == 0 ? automaticFPS : preferredFPS
         if lightLevel >= 1 { fps = min(fps, 30) }
-        if outputMode != .browser { fps = min(fps, 30) }
         var codec: VideoCodec
         switch codecControl.selectedSegmentIndex {
         case 1: codec = .h264
@@ -1090,7 +1124,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             state: outputStreaming ? "正在投屏" : running || waitingForNetwork ? "连接中" : "待启动",
             active: outputStreaming,
             details: isAE3 ? "5 英寸仪表" : "CarPlay 输出",
-            fps: isAE3 ? "最高 \(ae3OutputRate.selectedTitle)" : ""
+            fps: outputMode.usesInstrumentWiFi ? "最高 \(instrumentOutputFPS) FPS" : ""
         )
         castSteps.update(network: network, carPlay: source, output: state)
     }
@@ -1118,7 +1152,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         let plan = planDisplay(for: screen)
         config.rightHandDrive = driveControl.selectedSegmentIndex == 1
         config.width = plan.width; config.height = plan.height
-        config.maxFPS = plan.fps; config.videoCodec = plan.codec
+        config.maxFPS = plan.fps; config.instrumentOutputFPS = instrumentOutputFPS; config.videoCodec = plan.codec
         config.widthPhysicalMM = plan.iconWidthMM
         config.browserPerformance = selectedPerformance
         config.showTouches = showTouchesSwitch.isOn
@@ -1744,7 +1778,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         driveControl.isEnabled = value
         bluetoothSetupSwitch.isEnabled = value
         transportProbeButton.isEnabled = value
-        [headUnitOutput, homeOutput, zeehoImplementation, ae3OutputRate, zynpgOutputRate].forEach { $0.isEnabled = value }
+        [headUnitOutput, homeOutput, zeehoImplementation, instrumentRate].forEach { $0.isEnabled = value }
         zeehoAddressField.isEnabled = value
         zeehoAE3ProAddressField.isEnabled = value
         ninebotAddressField.isEnabled = value
@@ -1936,7 +1970,7 @@ extension ReceiverViewController {
             $0.title == defaults.string(forKey: "displayAspectRatio")
         }.map { $0 + 1 } ?? 0
         sizeModeControl.selectedSegmentIndex = defaults.object(forKey: "displaySizeMode") as? Int ?? 0
-        frameRateControl.selectedSegmentIndex = [0: 0, 30: 1, 60: 2][defaults.object(forKey: "displayMaxFPS") as? Int ?? 60] ?? 2
+        frameRateControl.selectedSegmentIndex = ProjectionFrameRates.index(for: defaults.object(forKey: "displayMaxFPS") as? Int ?? 0)
         codecControl.selectedSegmentIndex = ["auto": 0, "h264": 1, "h265": 2][defaults.string(forKey: "videoCodec") ?? "h264"] ?? 1
         let savedWidth = defaults.object(forKey: "widthPhysicalMM") as? Int ?? CarPlayInfo.defaultWidthPhysicalMM
         iconSizeControl.selectedSegmentIndex = ReceiverConfiguration.iconSizes.firstIndex { $0.widthMM == savedWidth } ?? 1
@@ -1976,11 +2010,9 @@ extension ReceiverViewController {
         homeOutput.selectedSegmentIndex = headUnitOutput.selectedSegmentIndex
         homeOutput.addTarget(self, action: #selector(homeOutputChanged), for: .valueChanged)
         zeehoImplementation.selectedSegmentIndex = min(1, max(0, defaults.integer(forKey: "zeehoImplementation")))
-        ae3OutputRate.selectedSegmentIndex = min(1, max(0, defaults.object(forKey: "ae3OutputRate") as? Int ?? 1))
-        zynpgOutputRate.selectedSegmentIndex = min(2, max(0, defaults.object(forKey: "zynpgOutputRate") as? Int ?? 1))
-        for control in [zeehoImplementation, ae3OutputRate, zynpgOutputRate] {
-            control.addTarget(self, action: #selector(headUnitOutputChanged), for: .valueChanged)
-        }
+        loadInstrumentRate()
+        zeehoImplementation.addTarget(self, action: #selector(headUnitOutputChanged), for: .valueChanged)
+        instrumentRate.addTarget(self, action: #selector(instrumentRateChanged), for: .valueChanged)
         zeehoAddressField.text = defaults.string(forKey: "zeehoAddress") ?? "192.168.0.1"
         zeehoAddressField.keyboardType = .decimalPad
         zeehoAddressField.addTarget(self, action: #selector(saveHeadUnitOutput), for: .editingDidEnd)
@@ -2039,12 +2071,11 @@ extension ReceiverViewController {
         UserDefaults.standard.set(ninebotAddressField.text ?? "", forKey: "ninebotAddress")
         UserDefaults.standard.set(tailingAddressField.text ?? "", forKey: "tailingAddress")
         UserDefaults.standard.set(zeehoImplementation.selectedSegmentIndex, forKey: "zeehoImplementation")
-        UserDefaults.standard.set(ae3OutputRate.selectedSegmentIndex, forKey: "ae3OutputRate")
-        UserDefaults.standard.set(zynpgOutputRate.selectedSegmentIndex, forKey: "zynpgOutputRate")
         refreshVideoOutputSummary()
     }
     @objc private func headUnitOutputChanged() {
         homeOutput.selectedSegmentIndex = headUnitOutput.selectedSegmentIndex
+        loadInstrumentRate()
         saveHeadUnitOutput()
         refreshVideoOutputSummary()
         updateVideoAspect()
@@ -2223,7 +2254,7 @@ extension ReceiverViewController {
             if outputMode == .ninebot {
                 return [
                     SettingsSection("九号 5 寸", [
-                        .info("本机与仪表画面", "848×480 · H.264 · 30 FPS")
+                        .info("本机与仪表画面", "848×480 · H.264 · 最高 \(instrumentOutputFPS) FPS")
                     ]),
                     SettingsSection("图标", [.control("CarPlay 图标大小", icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])
                 ]
@@ -2231,8 +2262,8 @@ extension ReceiverViewController {
             if outputMode == .tailing {
                 return [
                     SettingsSection("台铃 4.3 寸", footer: "选择台铃输出时自动使用匹配的画面参数；切回其他输出后恢复原设置。", [
-                        .info("仪表画面", "480×272 · JPEG · 最高 20 FPS"),
-                        .info("本机 CarPlay", "960×544 · H.264 · 30 FPS")
+                        .info("仪表画面", "480×272 · JPEG · 最高 \(instrumentOutputFPS) FPS"),
+                        .info("本机 CarPlay", "960×544 · H.264 · \(planDisplay(for: nil).fps) FPS")
                     ]),
                     SettingsSection("图标", [.control("CarPlay 图标大小", icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])
                 ]
@@ -2556,7 +2587,10 @@ extension ReceiverViewController {
 
     fileprivate func headUnitPage() -> SettingsPageController {
         page("输出预设") { [unowned self] in
-            let target = SettingsSection([.control("输出目标", icon: ("rectangle.on.rectangle", .systemBlue), headUnitOutput)])
+            let target = SettingsSection([
+                .control("输出目标", icon: ("rectangle.on.rectangle", .systemBlue), headUnitOutput),
+                .control("投屏帧率", icon: ("speedometer", .systemGreen), outputMode.usesInstrumentWiFi ? instrumentRate : frameRateControl)
+            ])
             let details: [SettingsSection]
             switch outputMode {
             case .browser: details = browserOutputSections()
@@ -2570,7 +2604,6 @@ extension ReceiverViewController {
                     .control("投屏实现", zeehoImplementation)
                 ]
                 if selectedZeehoProfile?.usesZYNPGTransport == true {
-                    rows.append(.control("帧率上限", zynpgOutputRate))
                     rows.append(.page("车把按键", icon: ("gamecontroller.fill", .systemBlue)) { [unowned self] in self.zeehoKeyPage() })
                 }
                 rows.append(.note(zeehoStatus))
@@ -2578,7 +2611,6 @@ extension ReceiverViewController {
             case .zeehoAE3Pro:
                 details = [SettingsSection("极核 AE3 Pro 5 寸", footer: "让 iPhone 加入仪表 Wi-Fi，退出原厂投屏，在仪表重新打开投屏后启动 CarPlay。画面尺寸由仪表协商，声音由 iPhone 或蓝牙输出。", [
                     .field("仪表 IP 地址", zeehoAE3ProAddressField, placeholder: "192.168.0.1"),
-                    .control("帧率上限", ae3OutputRate),
                     .note(zeehoStatus)
                 ])]
             case .ninebot:
@@ -2697,13 +2729,13 @@ extension ReceiverViewController {
             SettingsSection("台铃 4.3 寸", footer: "适用于 TL-DASH-V2 仪表。iPhone 加入仪表 Wi-Fi，在「Wi-Fi 与网络」填写该网络信息；开启仪表投屏后启动 CarPlay。请先退出其他投屏 App。", [
                 .field("仪表 IP 地址", tailingAddressField, placeholder: "192.168.1.1")
             ]),
-            SettingsSection(footer: "仪表输出固定为 480×272、JPEG，最高 20 FPS。本机 CarPlay 使用 H.264、960×544、30 FPS。声音由 iPhone／蓝牙输出；仪表不回传触控。", [.note(tailingStatus)])
+            SettingsSection(footer: "仪表输出为 480×272 JPEG，本机 CarPlay 为 960×544 H.264。实际 FPS 取决于仪表拉帧速度。声音由 iPhone／蓝牙输出；仪表不回传触控。", [.note(tailingStatus)])
         ]
     }
 
     private func carLifeOutputSections() -> [SettingsSection] {
         [
-            SettingsSection("CarLife", footer: "车机与 iPhone 连同一个 Wi-Fi，打开车机上的 CarLife 后启动 CarPlay。使用 H.264，最高 1080p、30 FPS。", [
+            SettingsSection("CarLife", footer: "车机与 iPhone 连同一个 Wi-Fi，打开车机上的 CarLife 后启动 CarPlay。使用 H.264，最高 1080p。实际帧率受车机协商限制。", [
                 .field("车机 IP 地址", carLifeAddressField, placeholder: "留空自动发现")
             ]),
             SettingsSection("连接状态", footer: "CarLife 传输画面和触控，声音走 iPhone 与车机的蓝牙。", [.note(carLifeStatus)])

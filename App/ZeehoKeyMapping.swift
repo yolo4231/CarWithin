@@ -54,7 +54,11 @@ enum ZeehoButtonAction: String, CaseIterable, Codable, Sendable {
     case siri
     case hookSwitch
     case toggleUltraCluster
-    case openAppMarket
+
+    init(from decoder: Decoder) throws {
+        let stored = try decoder.singleValueContainer().decode(String.self)
+        self = stored == "openAppMarket" ? .home : (Self(rawValue: stored) ?? .none)
+    }
 
     var title: String {
         switch self {
@@ -70,7 +74,6 @@ enum ZeehoButtonAction: String, CaseIterable, Codable, Sendable {
         case .siri: "唤醒 Siri"
         case .hookSwitch: "接听 / 挂断电话"
         case .toggleUltraCluster: "切换融合地图仪表"
-        case .openAppMarket: "打开 / 关闭应用市场"
         }
     }
 
@@ -88,7 +91,6 @@ enum ZeehoButtonAction: String, CaseIterable, Codable, Sendable {
         case .siri: "Siri"
         case .hookSwitch: "通话"
         case .toggleUltraCluster: "融合屏"
-        case .openAppMarket: "应用市场"
         }
     }
 
@@ -106,18 +108,14 @@ enum ZeehoButtonAction: String, CaseIterable, Codable, Sendable {
         case .siri: .siri
         case .hookSwitch: .hookSwitch
         case .toggleUltraCluster: nil
-        case .openAppMarket: nil
         }
     }
 }
 
 struct ZeehoKeyMapConfig: Equatable, Codable, Sendable {
     private static let storageKey = "zeehoKeyMapConfigV2"
-    private static let migratedKey = "zeehoKeyMapConfigV3"
     private static let legacyDoubleTapKey = "zeehoCustomLeftDoubleTapAction"
 
-    /// 默认把 `*` 短按留给应用市场：极核把件只有上/下/SET/BACK，
-    /// 这是仪表上唯一能用按键打开的入口；默认给“主页”会让用户找不到市场。
     var customShort: ZeehoButtonAction = .home
     var customDouble: ZeehoButtonAction = .playPause
     var customLong: ZeehoButtonAction = .siri
@@ -139,13 +137,6 @@ struct ZeehoKeyMapConfig: Equatable, Codable, Sendable {
                let legacy = ZeehoCustomLeftDoubleTapAction(rawValue: legacyRaw) {
                 config.customDouble = legacy.buttonAction
             }
-        }
-        // V3 一次性升级：老配置里 `*` 短按是旧默认值“CarPlay 主页”，等于没有市场入口。
-        // 只把仍等于旧默认值的那一档改成“打开应用市场”，其它自定义键位保持不动。
-        if !defaults.bool(forKey: migratedKey) {
-            if config.customShort == .openAppMarket { config.customShort = .home }
-            defaults.set(true, forKey: migratedKey)
-            config.save(defaults: defaults)
         }
         return config
     }

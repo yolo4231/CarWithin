@@ -48,7 +48,7 @@ struct TailingTests {
         // Use a synthetic display size to prove the negotiated reply is not the AE4 default.
         try simulatedInstrument(identity: stableIdentity, profile: .zeehoAE3Pro, reportedSize: (800, 480))
         try expect(TailingDisplayProfile.zeehoAE3Pro.outputFPS == 30 && TailingDisplayProfile.zeeho62.outputFPS == 25,
-                   "AE3 Pro 5 寸与极核 6.2 寸必须使用各自的帧率上限")
+                   "AE3 Pro 5 寸与极核 6.2 寸自动使用对应的默认帧率")
         let profile = TailingDisplayProfile.zynpg62(fps: 60)
         try expect(profile.usesZYNPGTransport && profile.width == 1024 && profile.height == 600 && profile.outputFPS == 60,
                    "ZYNPG 极核 6.2 寸预设必须保留独立的运输和画面参数")
@@ -56,6 +56,12 @@ struct TailingTests {
         try expect(qr.ssid == "TestInstrument" && qr.password == "TestOnly123" && !qr.isOpen, "Wi-Fi 二维码应识别凭据")
         try expect(!qr.redactedSummary.contains(qr.password), "Wi-Fi 二维码摘要不能含密码")
         try expect(ZeehoKeyMapConfig().customShort.control == .home, "首轮车把短按映射应使用已接通的动作")
+        let savedMap = try JSONEncoder().encode(ZeehoKeyMapConfig())
+        var legacyMap = try JSONSerialization.jsonObject(with: savedMap) as! [String: Any]
+        legacyMap["customShort"] = "openAppMarket"
+        legacyMap["customLong"] = "playPause"
+        let migratedMap = try JSONDecoder().decode(ZeehoKeyMapConfig.self, from: JSONSerialization.data(withJSONObject: legacyMap))
+        try expect(migratedMap.customShort == .home && migratedMap.customLong == .playPause, "旧仪表应用入口回到主页，保留其它绑定")
         try expect(TailingDisplayProfile.zeehoAE3Pro.videoSize(reportedWidth: 801, reportedHeight: 480) == nil, "拒绝奇数 H.264 宽度")
         try expect(TailingDisplayProfile.zeehoAE3Pro.videoSize(reportedWidth: 65534, reportedHeight: 480) == nil, "拒绝超出编码范围的宽度")
         try rejectedInstrument()

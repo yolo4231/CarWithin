@@ -12,7 +12,6 @@ struct ReceiverConfiguration {
     var height = 600
     var maxFPS = 60
     var zeehoFPS = ZeehoOutput.defaultFPS
-    static let zeehoFPSOptions: [Int] = [60, 30, 25]
     var videoCodec: VideoCodec = .h264
     var wifiChannel: UInt8 = 36
     var audioEnabled = false
@@ -145,7 +144,7 @@ struct ReceiverConfiguration {
         }
         guard (320...3840).contains(width), (320...3840).contains(height), width % 2 == 0, height % 2 == 0,
               width * height <= 3840 * 2160,
-              (30...60).contains(maxFPS), maxFPS % 5 == 0,
+              (15...60).contains(maxFPS), maxFPS % 5 == 0,
               (15...60).contains(zeehoFPS),
               (100...400).contains(widthPhysicalMM) else {
             throw ConfigurationError("请选择受支持的分辨率和帧率。")

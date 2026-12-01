@@ -8,14 +8,19 @@ struct ReleaseHistoryView: View {
     }
 
     private static let evoPlayReleases = [
+        EvoPlayRelease(version: "1.2.2", notes: """
+            - 移除仪表应用和对应的车把按键入口。
+            - 所有输出目标均可选自动或 15 至 60 FPS，每 5 FPS 一档。
+            - 经典投屏与增强仪表各自保存帧率设置。
+            """),
         EvoPlayRelease(version: "1.2.1", notes: """
             - 极核 AE3 Pro 5 寸可选经典投屏或增强仪表。
             - 增强仪表支持融合显示、Apple 副屏地图、OBD 蓝牙和自动启停，按仪表协商的尺寸输出，最高 30 FPS。
             - 应用内统一使用 EvoPlay 品牌，版本记录显示 EvoPlay 的更新说明。
             """),
         EvoPlayRelease(version: "1.2.0", notes: """
-            - 原生界面新增投屏、仪表、应用和设置标签，首页显示仪表预览、连接设置和投屏进度。
-            - 新增可切换的极核 6.2 寸增强方案，支持融合仪表、Apple 副屏地图、OBD 蓝牙、应用市场和自动启停。
+            - 原生界面新增投屏、仪表和设置标签，首页显示仪表预览、连接设置和投屏进度。
+            - 新增可切换的极核 6.2 寸增强方案，支持融合仪表、Apple 副屏地图、OBD 蓝牙和自动启停。
             - 默认 EvoPlay 方案保留已实测出画的 AE3 Pro 5 寸协议及 30 FPS 上限。
             """),
         EvoPlayRelease(version: "1.1.0", notes: """

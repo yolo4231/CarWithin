@@ -30,6 +30,7 @@ struct ReceiverConfiguration {
     var zeehoProfile: TailingDisplayProfile = .zeeho62
     var ninebotAddress: String?
     var tailingAddress: String?
+    var instrumentOutputFPS = 30
     var tailingPhoneInfo: TailingPhoneInfo?
     var carLinkRelayAddress: String?
     static let carLinkRelayPort: UInt16 = 24890
@@ -135,7 +136,7 @@ struct ReceiverConfiguration {
         // at most 4K in area; frame rate 30–60 in steps of 5.
         guard (320...3840).contains(width), (320...3840).contains(height), width % 2 == 0, height % 2 == 0,
               width * height <= 3840 * 2160,
-              (30...60).contains(maxFPS), maxFPS % 5 == 0, (100...400).contains(widthPhysicalMM) else {
+              (15...60).contains(maxFPS), maxFPS % 5 == 0, (100...400).contains(widthPhysicalMM) else {
             throw ConfigurationError("请选择受支持的分辨率和帧率。")
         }
         if let carLifeAddress {

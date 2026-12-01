@@ -19,10 +19,10 @@ enum CarPlayInfo {
 
     static func features(audio: Bool) -> UInt64 { audio ? 0x615653aee2 : 0x615653aee2 & ~UInt64(0x10004540a00) }
 
-    /// 30–60 in steps of 5 (round half up), as the iPhone expects for maxFPS.
+    /// Round the requested frame rate to a supported preference.
     static func sanitizedFPS(_ fps: Int) -> Int {
-        let clamped = min(60, max(30, fps))
-        return ((clamped - 30) + 2) / 5 * 5 + 30
+        let clamped = min(60, max(15, fps))
+        return ((clamped - 15) + 2) / 5 * 5 + 15
     }
 
     static func build(_ config: ReceiverConfiguration) -> [String: Any] {

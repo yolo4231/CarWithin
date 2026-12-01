@@ -2,7 +2,7 @@
 struct TailingDisplayProfile {
     let width: Int
     let height: Int
-    let outputFPS: Int
+    var outputFPS: Int
     let isZeeho: Bool
     var usesInstrumentDimensions = false
     var usesZYNPGTransport = false

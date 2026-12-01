@@ -226,7 +226,7 @@ final class NativeReceiver {
         } catch let error as NWError {
             if port != nil, case .posix(.EADDRINUSE) = error {
                 log("端口 \(port!) 已被占用，正在申请可用端口")
-                listen(configuration: configuration, identity: identity, port: nil, onReady: onReady)
+                listen(configuration: configuration, identity: identity, port: nil, advertise: advertise, onReady: onReady)
             } else { fail("无法创建监听器：\(error.localizedDescription)") }
         } catch { fail("无法创建监听器：\(error)") }
     }

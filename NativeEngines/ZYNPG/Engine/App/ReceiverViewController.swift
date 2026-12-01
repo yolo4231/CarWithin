@@ -736,7 +736,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             self.networkStartupTask?.cancel()
             self.networkStartupTask = nil
             self.applyUIState(animated: true)
-            self.log("CarPlay 视频流已直连转发至极核推流引擎")
+            self.log("已收到 CarPlay 主屏视频流")
         }
         receiver.onZeehoState = { [weak self] message in
             guard let self, self.running else { return }

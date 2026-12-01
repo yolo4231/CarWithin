@@ -155,7 +155,7 @@ final class NativeReceiver {
     private func startZeehoOutput(_ configuration: ReceiverConfiguration) {
         fusionEnteredAt = configuration.ultraDisplayMode == .fusionMap ? ProcessInfo.processInfo.systemUptime : nil
         let target = configuration.zeehoAddress ?? configuration.address
-        guard configuration.zeehoAddress != nil || configuration.usesExternalProjection else { return }
+        guard configuration.hasProjectionOutput else { return }
         let phone = configuration.zeehoPhoneInfo ?? ZeehoPhoneInfo(package: Bundle.main.bundleIdentifier ?? "EvoPlay",
             versionCode: Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0,
             model: "iPhone", systemVersion: ProcessInfo.processInfo.operatingSystemVersionString,
@@ -604,7 +604,7 @@ final class NativeReceiver {
                     self.altLastFrameArrival = ProcessInfo.processInfo.systemUptime
                     let keyframe = Self.containsRandomAccess(data, codec: codec)
                     if keyframe { self.altKeyframeArrived() }
-                    if configuration.zeehoAddress != nil {
+                    if configuration.hasProjectionOutput {
                         self.zeeho.appendAlt(data, codec: codec, keyframe: keyframe)
                     }
                 }
@@ -624,7 +624,7 @@ final class NativeReceiver {
                         self.reportedVideoStarted = true
                         DispatchQueue.main.async { [weak self] in self?.onVideoStarted?() }
                     }
-                    if configuration.zeehoAddress != nil {
+                    if configuration.hasProjectionOutput {
                         self.zeeho.append(data, codec: codec, keyframe: keyframe)
                     }
                 }
@@ -633,7 +633,7 @@ final class NativeReceiver {
             return RTSPResponse(body: try state.media!.setup(request.body), contentType: "application/x-apple-binary-plist")
         case ("RECORD", _):
             guard state.media != nil else { throw ProtocolError.malformed("在 SETUP 前收到 RECORD") }
-            log("已接受 CarPlay RECORD，正在直接转发至极核仪表")
+            log("已接受 CarPlay RECORD，正在等待视频流")
             return RTSPResponse()
         case ("POST", "/pair-setup"):
             guard state.cipher == nil, let setup = state.setup else { throw ProtocolError.malformed("pair-setup 不可用") }

@@ -570,6 +570,7 @@ final class ZeehoOutput {
                         report(external ? "输出已启动，等待 CarPlay 画面…" : "仪表已连接，等待 CarPlay 画面…")
                         reportPhase(.connectedWaitingVideo)
                         var first = true
+                        var reportedMapOutput = false
                         var nextFrame = ProcessInfo.processInfo.systemUptime
                         while active {
                             try current.checkHealth()
@@ -590,6 +591,7 @@ final class ZeehoOutput {
                             nextFrame = ProcessInfo.processInfo.systemUptime + 1.0 / Double(targetFPS)
                             guard active else { break }
 
+                            var composedMap = false
                             let buildFrame: () -> CVPixelBuffer? = {
                                 // 局域网模拟器没有 CarPlay 画面源：所有仪表模式都要有兜底帧。
                                 // 否则 .overlayBar / .off 会因为 mainSlot 为空而编码不出首帧，
@@ -604,14 +606,16 @@ final class ZeehoOutput {
                                     let fittedAlt = altImage.flatMap { try? self.fittedImage($0) }
                                     let snap = provider?() ?? (.empty, false, nil)
                                     let overlayState = fusionProvider?(mode, nowUptime) ?? .empty
-                                    return self.ultraRenderer.renderFusionDashboard(
+                                    let composed = self.ultraRenderer.renderFusionDashboard(
                                         mapSource: fittedAlt,
                                         telemetry: snap.telemetry,
                                         connected: snap.connected,
                                         boundName: snap.boundName,
                                         now: nowWall,
                                         overlayState: overlayState
-                                    ) ?? fallback
+                                    )
+                                    composedMap = composed != nil && fittedAlt != nil
+                                    return composed ?? fallback
                                 case .fullCluster:
                                     let snap = provider?() ?? (.empty, false, nil)
                                     let overlayState = fusionProvider?(mode, nowUptime) ?? .empty
@@ -638,7 +642,7 @@ final class ZeehoOutput {
                                 }
                             }
 
-                            let result = buildFrame().flatMap {
+                            var result = buildFrame().flatMap {
                                 encodeFrameBuffer($0, at: ProcessInfo.processInfo.systemUptime, forceKeyframe: first)
                             }
                             let statusLabel: String
@@ -648,28 +652,27 @@ final class ZeehoOutput {
                             case .overlayBar: statusLabel = "正在投屏 · CarPlay + 悬浮条 · \(targetFPS) FPS"
                             case .off: statusLabel = "正在投屏 · \(size.width)×\(size.height) · \(targetFPS) FPS"
                             }
-                            guard let result else {
-                                var recovered = buildFrame().flatMap {
+                            if result == nil {
+                                result = buildFrame().flatMap {
                                     encodeFrameBuffer($0, at: ProcessInfo.processInfo.systemUptime, forceKeyframe: true)
                                 }
                                 let recoveryDeadline = ProcessInfo.processInfo.systemUptime + 3.0
-                                while active && recovered == nil && ProcessInfo.processInfo.systemUptime < recoveryDeadline {
+                                while active && result == nil && ProcessInfo.processInfo.systemUptime < recoveryDeadline {
                                     try current.checkHealth()
                                     Thread.sleep(forTimeInterval: 0.05)
                                     guard active else { break }
-                                    recovered = buildFrame().flatMap {
+                                    result = buildFrame().flatMap {
                                         encodeFrameBuffer($0, at: ProcessInfo.processInfo.systemUptime, forceKeyframe: true)
                                     }
                                 }
                                 guard active else { break }
-                                guard let recovered else { throw ZeehoError.timeout("等待 H.264 编码画面") }
-                                try current.sendH264(recovered.data)
-                                first = false
-                                report(statusLabel)
-                                reportPhase(.streaming)
-                                continue
                             }
+                            guard let result else { throw ZeehoError.timeout("等待 H.264 编码画面") }
                             try current.sendH264(result.data)
+                            if composedMap && !reportedMapOutput {
+                                reportedMapOutput = true
+                                onLog("副屏 111 画面已合成并交给输出（\(size.width)×\(size.height)）")
+                            }
                             first = false
                             report(statusLabel)
                             reportPhase(.streaming)

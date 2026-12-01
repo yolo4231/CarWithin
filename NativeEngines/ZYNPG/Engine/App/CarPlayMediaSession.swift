@@ -315,7 +315,6 @@ final class CarPlayMediaSession {
                             let url = String(label.dropFirst("showUI:".count))
                             self.altUIShownAck = true
                             self.onLog?("副屏 111 showUI 已生效（\(url)）")
-                            _ = self.sendAltUpdateViewArea(index: 0)
                             if self.altVideo != nil {
                                 _ = self.requestAltKeyFrame()
                             }
@@ -494,18 +493,6 @@ final class CarPlayMediaSession {
             return true
         }
         return false
-    }
-
-    @discardableResult
-    func sendAltUpdateViewArea(index: Int = 0) -> Bool {
-        sendCommand(
-            ["type": "updateViewArea", "params": [
-                "uuid": CarPlayInfo.clusterDisplayID,
-                "viewAreaIndex": index,
-                "animationDurationMillis": 0
-            ]],
-            label: "updateViewArea"
-        )
     }
 
     func ensureAltUIActive() {

@@ -20,6 +20,7 @@ struct ReceiverConfiguration {
     var zeehoAddress: String? = "192.168.0.1"
     var instrumentTransport: InstrumentTransportFactory?
     var usesExternalProjection = false
+    var hasProjectionOutput: Bool { zeehoAddress != nil || usesExternalProjection }
     var projectionTouchDescriptor: Data?
     var zeehoPhoneInfo: ZeehoPhoneInfo?
     var zeehoKeyControlEnabled = true

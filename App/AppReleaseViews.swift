@@ -8,6 +8,10 @@ struct ReleaseHistoryView: View {
     }
 
     private static let evoPlayReleases = [
+        EvoPlayRelease(version: "1.2.8", notes: """
+            - 修复增强仪表在浏览器等无需目标 IP 的预设下丢弃 CarPlay 主屏和副屏画面的问题。
+            - 副屏首帧完成合成并交给输出时，日志会显示对应状态。
+            """),
         EvoPlayRelease(version: "1.2.7", notes: """
             - 修复经典投屏与增强仪表首页的上下滚动和内容高度计算。
             - 从按钮或页面内的视频预览起手也可以上下滑动，经典投屏全屏画面仍支持 CarPlay 手势。

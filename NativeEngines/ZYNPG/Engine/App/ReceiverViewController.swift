@@ -1168,9 +1168,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         return controller
     }
 
-    @objc private func openAppMarket() { openAppMarket(from: self) }
+    @objc private func openAppMarket() { openEvoPlayMarket(nil, from: self) }
 
-    private func openAppMarket(from presenter: UIViewController) {
+    private func presentInstrumentMarket(from presenter: UIViewController) {
         view.endEditing(true)
         let host = AppScreenHost.shared
         if host.isActive {
@@ -3790,7 +3790,7 @@ extension ReceiverViewController {
             return
         }
         guard let id else {
-            openAppMarket(from: presenter)
+            presentInstrumentMarket(from: presenter)
             return
         }
         if id == "hongguo", !HongguoCoreBridge.shared.symbolsResolved {

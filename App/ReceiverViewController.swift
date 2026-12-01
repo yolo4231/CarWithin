@@ -1083,10 +1083,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         case .carLife: state = running ? "协商中" : "待启动"
         }
         let isAE3 = outputMode == .zeehoAE3Pro
+        let instrumentStreaming = running && state.hasPrefix("正在投屏")
+        let outputStreaming = outputMode.usesInstrumentWiFi ? instrumentStreaming : displayedVideo
         castPreview.update(
             model: homeOutput.selectedTitle,
-            state: displayedVideo ? "正在投屏" : running || waitingForNetwork ? "连接中" : "待启动",
-            active: displayedVideo,
+            state: outputStreaming ? "正在投屏" : running || waitingForNetwork ? "连接中" : "待启动",
+            active: outputStreaming,
             details: isAE3 ? "5 英寸仪表" : "CarPlay 输出",
             fps: isAE3 ? "最高 \(ae3OutputRate.selectedTitle)" : ""
         )
@@ -1590,6 +1592,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         setEditing(false)
         startButton.setTitle("取消连接", for: .normal)
         statusLabel.text = "正在等待 Wi-Fi 分配 IP 地址…"
+        refreshSessionStages()
         networkStartupTask?.cancel()
         networkStartupTask = Task { [weak self] in
             var candidate: String?

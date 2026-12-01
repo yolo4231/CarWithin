@@ -431,9 +431,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         mainStack.setCustomSpacing(20, after: heroStack)
         mainStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let scroll = UIScrollView()
+        let scroll = ProjectionPageScrollView()
         scroll.translatesAutoresizingMaskIntoConstraints = false
-        scroll.alwaysBounceVertical = true
         scroll.keyboardDismissMode = .interactive
         view.addSubview(scroll)
         view.addSubview(versionFooterLabel)
@@ -444,15 +443,15 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         NSLayoutConstraint.activate([
             scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             scroll.bottomAnchor.constraint(equalTo: versionFooterLabel.topAnchor, constant: -6),
-            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scroll.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             versionFooterLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 18),
             versionFooterLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -18),
             versionFooterLabel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -6),
-            mainStack.topAnchor.constraint(greaterThanOrEqualTo: scroll.contentLayoutGuide.topAnchor, constant: 20),
-            mainStack.bottomAnchor.constraint(lessThanOrEqualTo: scroll.contentLayoutGuide.bottomAnchor, constant: -20),
-            mainStack.centerYAnchor.constraint(equalTo: scroll.frameLayoutGuide.centerYAnchor).withPriority(.defaultLow),
-            mainStack.centerXAnchor.constraint(equalTo: scroll.frameLayoutGuide.centerXAnchor),
+            scroll.contentLayoutGuide.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+            mainStack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 20),
+            mainStack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -20),
+            mainStack.centerXAnchor.constraint(equalTo: scroll.contentLayoutGuide.centerXAnchor),
             preferredWidth,
             mainStack.widthAnchor.constraint(lessThanOrEqualTo: scroll.frameLayoutGuide.widthAnchor, constant: -36),
             mainStack.widthAnchor.constraint(lessThanOrEqualToConstant: 520)
@@ -3461,10 +3460,10 @@ private final class ConnectionStepView: UIView {
     }
 }
 
-private extension NSLayoutConstraint {
-    func withPriority(_ priority: UILayoutPriority) -> NSLayoutConstraint {
-        self.priority = priority
-        return self
+public final class ProjectionPageScrollView: UIScrollView {
+    public override func touchesShouldCancel(in view: UIView) -> Bool {
+        // Button rows can start a page drag even after the button highlights.
+        view is UIButton || super.touchesShouldCancel(in: view)
     }
 }
 

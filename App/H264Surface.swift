@@ -11,13 +11,6 @@ final class H264Surface: UIView {
         if #available(iOS 17.4, *) { return display.isReadyForDisplay }
         return hasEnqueuedFrame
     }
-    lazy var touchOwnershipGestureRecognizer: UILongPressGestureRecognizer = {
-        let gesture = UILongPressGestureRecognizer(target: self, action: #selector(holdTouchOwnership(_:)))
-        gesture.minimumPressDuration = 0
-        gesture.allowableMovement = 10_000
-        gesture.cancelsTouchesInView = false
-        return gesture
-    }()
 
     private var format: CMVideoFormatDescription?
     private var parameters: VideoParameterSets?
@@ -41,7 +34,6 @@ final class H264Surface: UIView {
         display.videoGravity = .resizeAspect
         isUserInteractionEnabled = true
         isMultipleTouchEnabled = true
-        addGestureRecognizer(touchOwnershipGestureRecognizer)
         NotificationCenter.default.addObserver(self, selector: #selector(decodeFailed(_:)),
             name: .AVSampleBufferDisplayLayerFailedToDecode, object: display)
         NotificationCenter.default.addObserver(self, selector: #selector(rendererFlushChanged),
@@ -78,11 +70,6 @@ final class H264Surface: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError("不支持从 Storyboard 创建 H264Surface") }
-
-    @objc private func holdTouchOwnership(_ gesture: UILongPressGestureRecognizer) {
-        // The recognizer intentionally does no work. It prevents the parent scroll view
-        // from cancelling a CarPlay drag while raw touch callbacks keep their HID semantics.
-    }
 
     /// Frames were skipped while the app was in the background: start again at a fresh keyframe.
     func resumeAfterBackground(skippedFrames: Bool) {

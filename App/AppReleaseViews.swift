@@ -8,6 +8,10 @@ struct ReleaseHistoryView: View {
     }
 
     private static let evoPlayReleases = [
+        EvoPlayRelease(version: "1.2.7", notes: """
+            - 修复经典投屏与增强仪表首页的上下滚动和内容高度计算。
+            - 从按钮或页面内的视频预览起手也可以上下滑动，经典投屏全屏画面仍支持 CarPlay 手势。
+            """),
         EvoPlayRelease(version: "1.2.6", notes: """
             - 修复增强仪表在浏览器等输出下发起 CarPlay 时缺少 Wi-Fi 参数的问题。
             - 真机启动使用已选 Wi-Fi 预设，输出日志区分目标仪表的协商与本机输出配置。

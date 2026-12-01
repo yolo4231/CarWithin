@@ -104,6 +104,7 @@ final class SameDeviceProbe: @unchecked Sendable {
                                               channel: configuration.wifiChannel)
         try send(AccessoryMessages.startSession(address: configuration.address, port: configuration.port,
             deviceID: configuration.deviceID, wifi: wifi))
+        log("本机 CarPlay 启动请求已附带 Wi-Fi 参数（信道 \(configuration.wifiChannel)）")
     }
 
     private func log(_ message: String) { DispatchQueue.main.async { [weak self] in self?.onLog?(message) } }

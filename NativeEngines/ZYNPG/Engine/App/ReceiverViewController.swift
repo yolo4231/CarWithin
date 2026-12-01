@@ -1906,10 +1906,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             setStatus("配置无效", badge: error.localizedDescription, tint: .systemRed, symbol: "exclamationmark.triangle.fill", pulsing: false)
             return
         }
-        if config.skipsWiFiJoin {
-            // 不使用专用热点时，只保存画面设置。
-            saveDisplaySettings()
-        } else if !saveSettings(config) {
+        if !saveSettings(config) {
             endAutoStartBackgroundTask()
             return
         }

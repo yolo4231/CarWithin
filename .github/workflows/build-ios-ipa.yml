@@ -25,10 +25,17 @@ jobs:
 
       - name: Build unsigned iPhone app
         run: |
-          xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
+          set -o pipefail
+          if ! xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/carwithin-build" \
-            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build |& tee "$RUNNER_TEMP/xcodebuild.log"; then
+            grep -E 'error:|fatal error:|^error |^xcodebuild:|^ld:|^Undefined symbols|^  "_' "$RUNNER_TEMP/xcodebuild.log" \
+              | head -25 | while IFS= read -r diagnostic; do
+              printf '::error::%s\n' "${diagnostic//%/%25}"
+            done || true
+            exit 1
+          fi
 
       - name: Package and check IPA
         run: |

@@ -154,14 +154,15 @@ final class NativeReceiver {
     /// 极核自绘输出：真机与模拟器两条路径共用，支持把件回调。
     private func startZeehoOutput(_ configuration: ReceiverConfiguration) {
         fusionEnteredAt = configuration.ultraDisplayMode == .fusionMap ? ProcessInfo.processInfo.systemUptime : nil
-        guard let target = configuration.zeehoAddress else { return }
+        let target = configuration.zeehoAddress ?? configuration.address
+        guard configuration.zeehoAddress != nil || configuration.usesExternalProjection else { return }
         let phone = configuration.zeehoPhoneInfo ?? ZeehoPhoneInfo(package: Bundle.main.bundleIdentifier ?? "EvoPlay",
             versionCode: Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0,
             model: "iPhone", systemVersion: ProcessInfo.processInfo.operatingSystemVersionString,
             width: configuration.width, height: configuration.height, rotation: 1)
         zeeho.setUltraDisplayMode(configuration.ultraDisplayMode)
         zeeho.start(localAddress: configuration.address, targetAddress: target, phone: phone,
-            targetFPS: configuration.zeehoFPS, transport: configuration.instrumentTransport,
+            targetFPS: configuration.zeehoFPS, transport: configuration.instrumentTransport, external: configuration.usesExternalProjection,
             keyControlEnabled: configuration.zeehoKeyControlEnabled,
             keyMap: configuration.zeehoKeyMap,
             customLeftDoubleTapAction: configuration.zeehoCustomLeftDoubleTapAction,
@@ -256,6 +257,13 @@ final class NativeReceiver {
     }
 
     private var activeMedia: CarPlayMediaSession? { sessions.values.first(where: { $0.media != nil })?.media }
+
+    func sendProjectionTouch(_ report: Data) {
+        queue.async { [weak self] in
+            guard let self, self.zeeho.currentUltraDisplayMode() == .off else { return }
+            self.activeMedia?.sendProjectionTouch(report)
+        }
+    }
 
     func press(_ control: CarPlayControl) {
         let current = zeeho.currentUltraDisplayMode()

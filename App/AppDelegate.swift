@@ -30,10 +30,7 @@ private enum ProjectionEngine: String, CaseIterable {
     @MainActor
     static func migrateOutputSelection() {
         let defaults = UserDefaults.standard
-        guard !defaults.bool(forKey: "evoplay.sharedOutputSelection") else {
-            if selected == .zynpg && !HeadUnitOutput.selected.supportsEnhanced { selected = .evoplay }
-            return
-        }
+        guard !defaults.bool(forKey: "evoplay.sharedOutputSelection") else { return }
         if selected == .zynpg {
             if let wasAE3 = ZYNPGSession.previouslySelectedAE3 {
                 HeadUnitOutput.selected = wasAE3 ? .zeehoAE3Pro : .zeeho
@@ -100,7 +97,7 @@ private final class EvoPlayTabs: UITabBarController {
             }
             ZYNPGSession.activate()
             let target = HeadUnitOutput.selected
-            ZYNPGSession.migrateOutputPreset(useAE3Preset: target == .zeehoAE3Pro)
+            if target.zeehoProfile != nil { ZYNPGSession.migrateOutputPreset(useAE3Preset: target == .zeehoAE3Pro) }
             let session = ZYNPGSession(target: target.title, isAE3Preset: target == .zeehoAE3Pro) {
                 local, instrument, phone, log in
                 let device = TailingPhoneInfo(package: phone.package, versionCode: phone.versionCode, model: phone.model,
@@ -108,6 +105,7 @@ private final class EvoPlayTabs: UITabBarController {
                                               height: phone.height, rotation: phone.rotation)
                 return TailingConnection(localIP: local, targetIP: instrument, profile: .zeehoAE3Pro, phone: device, log: log)
             }
+            target.attachEnhancedOutput(to: session)
             session.onOutputPresetsRequested = { [weak self] presenter in
                 self?.showOutputPresets(from: presenter)
             }
@@ -182,46 +180,35 @@ private final class EvoPlayTabs: UITabBarController {
                 .init("经典投屏", "display", detail: "适用于所有输出预设", selected: engine == .evoplay) { [weak self] page in
                     self?.applyProjection(.evoplay, target: target, from: page)
                 },
-                .init("增强仪表", "gauge.with.dots.needle.67percent", detail: "极核 AE3 Pro 5 寸和 6.2 寸 · 融合仪表、副屏地图、OBD", selected: engine == .zynpg) { [weak self] page in
-                    guard let self else { return }
-                    if target.supportsEnhanced {
-                        self.applyProjection(.zynpg, target: target, from: page)
-                    } else {
-                        self.showOutputPresets(from: page, forEnhanced: true)
-                    }
+                .init("增强仪表", "gauge.with.dots.needle.67percent", detail: "全输出预设 · 融合仪表、副屏地图、OBD", selected: engine == .zynpg) { [weak self] page in
+                    self?.applyProjection(.zynpg, target: target, from: page)
                 }
             ])
         ])
         presenter.navigationController?.pushViewController(page, animated: true)
     }
 
-    private func showOutputPresets(from presenter: UIViewController, forEnhanced: Bool = false) {
+    private func showOutputPresets(from presenter: UIViewController) {
         let activeTarget = HeadUnitOutput.selected
-        let groups = HeadUnitOutput.groups.compactMap { group -> EvoPlayDirectory.Section? in
+        let groups = HeadUnitOutput.groups.map { group -> EvoPlayDirectory.Section in
             let (title, targets) = group
-            let compatible = forEnhanced ? targets.filter(\.supportsEnhanced) : targets
-            guard !compatible.isEmpty else { return nil }
-            let rows = compatible.map { target in
-                let willSwitchToClassic = self.engine == .zynpg && !target.supportsEnhanced
-                let detail = willSwitchToClassic ? "选择后使用经典投屏"
-                    : target.supportsEnhanced ? "支持经典投屏与增强仪表" : nil
+            let rows = targets.map { target in
                 return EvoPlayDirectory.Row(target.title, target.usesInstrumentWiFi ? "display" : "rectangle.on.rectangle",
-                                            detail: detail, selected: target == activeTarget) { [weak self] page in
+                                            selected: target == activeTarget) { [weak self] page in
                     guard let self else { return }
-                    let mode: ProjectionEngine = forEnhanced ? .zynpg : willSwitchToClassic ? .evoplay : self.engine
-                    if target == HeadUnitOutput.selected && mode == self.engine && !forEnhanced {
+                    if target == HeadUnitOutput.selected {
                         self.editCurrentPreset(from: page)
                     } else {
-                        self.applyProjection(mode, target: target, from: page)
+                        self.applyProjection(self.engine, target: target, from: page)
                     }
                 }
             }
             return .init(title: title, rows: rows)
         }
-        let edit: EvoPlayDirectory.Row? = forEnhanced ? nil : .init("编辑当前预设", "slider.horizontal.3", detail: activeTarget.title) { [weak self] page in
+        let edit = EvoPlayDirectory.Row("编辑当前预设", "slider.horizontal.3", detail: activeTarget.title) { [weak self] page in
             self?.editCurrentPreset(from: page)
         }
-        let page = EvoPlayDirectory(title: forEnhanced ? "选择增强仪表" : "输出预设", featured: edit, overview: { nil }, sections: groups)
+        let page = EvoPlayDirectory(title: "输出预设", featured: edit, overview: { nil }, sections: groups)
         presenter.navigationController?.pushViewController(page, animated: true)
     }
 
@@ -294,7 +281,7 @@ private final class EvoPlayTabs: UITabBarController {
             enhanced.show(page, from: presenter)
             return
         }
-        let alert = UIAlertController(title: "切换到增强仪表", message: "在增强仪表方案中可为 AE3 Pro 5 寸使用这项功能。", preferredStyle: .alert)
+        let alert = UIAlertController(title: "切换到增强仪表", message: "切换到增强仪表后即可使用这项功能。", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "选择投屏方案", style: .default) { [weak self, weak presenter] _ in
             if let presenter { self?.showEnginePicker(from: presenter) }
         })

@@ -68,7 +68,7 @@ final class CarLifeOutput {
         queue.async { [weak self] in self?.appendOnQueue(accessUnit, codec: codec) }
     }
 
-    func stop() { queue.async { [weak self] in self?.stopOnQueue() } }
+    func stop() { queue.async { [self] in stopOnQueue() } }
 
     // MARK: Listeners
 

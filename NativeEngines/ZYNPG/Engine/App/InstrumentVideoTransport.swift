@@ -14,3 +14,30 @@ public typealias InstrumentTransportFactory = @Sendable (
     _ localAddress: String, _ targetAddress: String, _ phone: ZeehoPhoneInfo,
     _ log: @escaping (String) -> Void
 ) -> any InstrumentVideoTransport
+
+public struct ExternalProjectionPreset: Sendable {
+    public typealias Factory = @Sendable (String, String?, Int, ZeehoPhoneInfo, @escaping (String) -> Void) -> any InstrumentVideoTransport
+
+    public let width: Int
+    public let height: Int
+    public let defaultFPS: Int
+    public let addressKey: String?
+    public let defaultAddress: String
+    public let frameRateKey: String
+    public let requiresInstrumentWiFi: Bool
+    let touchDescriptor: Data?
+    let factory: Factory
+
+    public init(width: Int, height: Int, defaultFPS: Int, addressKey: String?, defaultAddress: String = "",
+                frameRateKey: String, requiresInstrumentWiFi: Bool, touchDescriptor: Data? = nil, factory: @escaping Factory) {
+        self.width = width
+        self.height = height
+        self.defaultFPS = defaultFPS
+        self.addressKey = addressKey
+        self.defaultAddress = defaultAddress
+        self.frameRateKey = frameRateKey
+        self.requiresInstrumentWiFi = requiresInstrumentWiFi
+        self.touchDescriptor = touchDescriptor
+        self.factory = factory
+    }
+}

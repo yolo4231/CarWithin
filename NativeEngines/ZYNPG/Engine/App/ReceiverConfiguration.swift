@@ -22,6 +22,8 @@ struct ReceiverConfiguration {
     var skipsWiFiJoin = false
     var zeehoAddress: String? = "192.168.0.1"
     var instrumentTransport: InstrumentTransportFactory?
+    var usesExternalProjection = false
+    var projectionTouchDescriptor: Data?
     var zeehoPhoneInfo: ZeehoPhoneInfo?
     var zeehoKeyControlEnabled = true
     var zeehoCustomLeftDoubleTapAction: ZeehoCustomLeftDoubleTapAction = .playPause

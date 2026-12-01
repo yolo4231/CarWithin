@@ -9,10 +9,17 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     /// 实际推流目标：默认实车 `192.168.0.1`；打开「局域网投屏模拟器」后指向 PC。
     fileprivate var isAE3Preset = true
+    fileprivate var externalPreset: ExternalProjectionPreset?
+    fileprivate var outputPanel: UIView?
     fileprivate var outputTitle = "极核 AE3 Pro 5 寸"
     fileprivate var onOutputPresetsRequested: ((UIViewController) -> Void)?
-    private var addressKey: String { isAE3Preset ? "zeehoAE3ProAddress" : "zeehoAddress" }
-    private var frameRateKey: String { isAE3Preset ? "instrumentFPS.6" : "instrumentFPS.5" }
+    private var addressKey: String? {
+        if let externalPreset { return externalPreset.addressKey }
+        return isAE3Preset ? "zeehoAE3ProAddress" : "zeehoAddress"
+    }
+    private var defaultOutputAddress: String { externalPreset?.defaultAddress ?? initialInstrumentAddress }
+    private var needsInstrumentWiFi: Bool { externalPreset?.requiresInstrumentWiFi ?? true }
+    private var frameRateKey: String { externalPreset?.frameRateKey ?? (isAE3Preset ? "instrumentFPS.6" : "instrumentFPS.5") }
     private let instrumentAddressField = UITextField()
     fileprivate var ae3Transport: InstrumentTransportFactory?
     private let initialInstrumentAddress = LANSimulator.defaultZeehoAddress
@@ -22,7 +29,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var zeehoTargetAddress: String {
         guard !LANSimulator.isActive else { return LANSimulator.targetAddress }
         let entered = instrumentAddressField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return entered.isEmpty ? initialInstrumentAddress : entered
+        return entered.isEmpty ? defaultOutputAddress : entered
     }
 
     private let receiver = NativeReceiver()
@@ -415,6 +422,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         connection.contentHorizontalAlignment = .leading
         connection.addTarget(self, action: #selector(openOutputPreset), for: .touchUpInside)
         let mainStack = UIStackView(arrangedSubviews: [heroStack, connection, stepsCard, actionStack, statusTilesStack, controlCard])
+        if let outputPanel { mainStack.addArrangedSubview(outputPanel) }
         mainStack.axis = .vertical
         mainStack.spacing = 16
         mainStack.setCustomSpacing(20, after: heroStack)
@@ -791,7 +799,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         statusLabel.text = title
         evoPreview.update(model: LANSimulator.isActive ? "局域网投屏模拟器" : outputTitle,
                           state: title, active: zeehoPhase == .streaming,
-                          details: usesAE3Transport ? "5 英寸 · 协商分辨率" : "1024 × 600 仪表",
+                          details: outputDimensionsLabel,
                           fps: "最高 \(selectedZeehoFPS) FPS")
         if let badge {
             modeBadgeLabel.text = badge
@@ -1084,9 +1092,14 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         ReceiverConfiguration.iconSizes[max(0, iconSizeControl.selectedSegmentIndex)].widthMM
     }
 
+    private var outputDimensionsLabel: String {
+        if let externalPreset, !LANSimulator.isActive { return "\(externalPreset.width) × \(externalPreset.height)" }
+        return usesAE3Transport ? "5 英寸 · 协商分辨率" : "1024 × 600 仪表"
+    }
+
     private var selectedZeehoFPS: Int {
         let fps = ProjectionFrameRates.value(at: frameRateControl.selectedSegmentIndex)
-        return fps == 0 ? (usesAE3Transport ? 30 : ZeehoOutput.defaultFPS) : fps
+        return fps == 0 ? (externalPreset?.defaultFPS ?? (usesAE3Transport ? 30 : ZeehoOutput.defaultFPS)) : fps
     }
 
     private var selectedUltraMode: ReceiverConfiguration.UltraDisplayMode {
@@ -1106,18 +1119,26 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     private func configureDisplay(_ config: inout ReceiverConfiguration) {
         let fps = selectedZeehoFPS
-        config.width = ZeehoOutput.width
-        config.height = usesAE3Transport ? 480 : ZeehoOutput.height
-        if usesAE3Transport {
-            config.instrumentTransport = ae3Transport
+        if let preset = externalPreset, !LANSimulator.isActive {
+            let destination = zeehoTargetAddress
+            config.width = preset.width
+            config.height = preset.height
+            config.zeehoAddress = destination.isEmpty ? nil : destination
+            config.usesExternalProjection = true
+            config.projectionTouchDescriptor = preset.touchDescriptor
+            config.instrumentTransport = { local, _, phone, log in
+                preset.factory(local, destination.isEmpty ? nil : destination, fps, phone, log)
+            }
         } else {
-            config.instrumentTransport = nil
+            config.width = ZeehoOutput.width
+            config.height = usesAE3Transport ? 480 : ZeehoOutput.height
+            config.zeehoAddress = zeehoTargetAddress
+            if usesAE3Transport { config.instrumentTransport = ae3Transport }
         }
         config.maxFPS = max(30, fps)
         config.zeehoFPS = fps
         config.videoCodec = .h264
         config.widthPhysicalMM = iconWidthMM
-        config.zeehoAddress = zeehoTargetAddress
         config.zeehoKeyControlEnabled = true
         config.zeehoKeyMap = keyMapConfig
         config.ultraDisplayMode = selectedUltraMode
@@ -1152,7 +1173,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     @objc private func saveEnhancedAddress() {
-        UserDefaults.standard.set(instrumentAddressField.text ?? "", forKey: addressKey)
+        if let addressKey { UserDefaults.standard.set(instrumentAddressField.text ?? "", forKey: addressKey) }
         updateIdleSummary()
     }
 
@@ -1454,6 +1475,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         if LANSimulator.isActive, let zeehoIP = currentStartupAddress {
             wifiTileDot.backgroundColor = .systemGreen
             wifiTileValue.text = zeehoIP
+            wifiTileValue.textColor = .systemGreen
+        } else if !needsInstrumentWiFi, let ip = currentStartupAddress {
+            wifiTileDot.backgroundColor = .systemGreen
+            wifiTileValue.text = ip
             wifiTileValue.textColor = .systemGreen
         } else if boundSSID.isEmpty {
             wifiTileDot.backgroundColor = .tertiaryLabel
@@ -1789,7 +1814,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
         // 局域网投屏模拟器只关心同网段能否推到 PC，不要求绑定极核热点。
         let simulator = LANSimulator.isActive
-        guard simulator || !(ssidField.text ?? "").isEmpty else {
+        guard simulator || !needsInstrumentWiFi || !(ssidField.text ?? "").isEmpty else {
             failedAtStepIndex = 0
             failureBadgeText = "未绑定 Wi-Fi"
             refreshConnectionSteps()
@@ -1807,7 +1832,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             }
             return
         }
-        guard simulator || openNetworkSwitch.isOn || !(passwordField.text ?? "").isEmpty else {
+        guard simulator || !needsInstrumentWiFi || openNetworkSwitch.isOn || !(passwordField.text ?? "").isEmpty else {
             failedAtStepIndex = 0
             failureBadgeText = "缺少 Wi-Fi 密码"
             refreshConnectionSteps()
@@ -1860,10 +1885,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             audioEnabled: false,
             deviceID: ReceiverConfiguration.persistentDeviceID()
         )
-        config.skipsWiFiJoin = simulator
+        config.skipsWiFiJoin = simulator || !needsInstrumentWiFi
         configureDisplay(&config)
         do {
-            try config.validate(requiresWiFiCredentials: !simulator)
+            try config.validate(requiresWiFiCredentials: !config.skipsWiFiJoin)
         } catch {
             endAutoStartBackgroundTask()
             if !autoTriggered {
@@ -1872,8 +1897,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             setStatus("配置无效", badge: error.localizedDescription, tint: .systemRed, symbol: "exclamationmark.triangle.fill", pulsing: false)
             return
         }
-        if simulator {
-            // 不能把空 SSID 写进 Wi-Fi 预设，只保存画面设置。
+        if config.skipsWiFiJoin {
+            // 不使用专用热点时，只保存画面设置。
             saveDisplaySettings()
         } else if !saveSettings(config) {
             endAutoStartBackgroundTask()
@@ -1923,8 +1948,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     private var localCarPlayAddress: String? {
+        if !needsInstrumentWiFi { return ReceiverConfiguration.wifiIPv4Address() }
         let boundSSID = (ssidField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let candidate = usesAE3Transport ? ReceiverConfiguration.wifiIPv4Address()
+        let candidate = (usesAE3Transport || externalPreset != nil) ? ReceiverConfiguration.wifiIPv4Address()
             : ReceiverConfiguration.localIPv4Address(inSameSubnet24As: zeehoTargetAddress)
         guard !boundSSID.isEmpty, let ip = candidate else {
             return nil
@@ -1941,7 +1967,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         lastAutoWakeTriggerReason = nil
         setEditing(false)
         applyUIState(animated: true)
-        triggerSilentHotspotJoinIfConfigured()
+        if needsInstrumentWiFi { triggerSilentHotspotJoinIfConfigured() }
         if autoTriggered && UIApplication.shared.applicationState != .active {
             btAutoStartManager.postBackgroundWakeNotification(
                 title: "检测到车机蓝牙已连接",
@@ -1958,7 +1984,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 if attempt % 4 == 0 {
                     self.refreshNetworkSummary()
                 }
-                if autoTriggered && (attempt == 24 || attempt == 64) && self.localCarPlayAddress == nil {
+                if self.needsInstrumentWiFi && autoTriggered && (attempt == 24 || attempt == 64) && self.localCarPlayAddress == nil {
                     self.triggerSilentHotspotJoinIfConfigured()
                 }
                 let address = self.localCarPlayAddress
@@ -2517,7 +2543,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 extension ReceiverViewController {
     fileprivate func configureSettingsControls() {
         let defaults = UserDefaults.zynpg
-        instrumentAddressField.text = UserDefaults.standard.string(forKey: addressKey) ?? initialInstrumentAddress
+        instrumentAddressField.text = addressKey.flatMap { UserDefaults.standard.string(forKey: $0) } ?? defaultOutputAddress
         instrumentAddressField.keyboardType = .decimalPad
         instrumentAddressField.addTarget(self, action: #selector(saveEnhancedAddress), for: .editingDidEnd)
 
@@ -3478,6 +3504,19 @@ public final class ZYNPGSession {
         receiver.ae3Transport = transport
     }
 
+    public func setExternalOutput(_ preset: ExternalProjectionPreset, panel: UIView?) {
+        receiver.externalPreset = preset
+        receiver.outputPanel = panel
+    }
+
+    public func sendProjectionTouch(_ report: Data) {
+        receiver.sendProjectionTouch(report)
+    }
+
+    public func sendProjectionControl(_ control: String) {
+        receiver.sendProjectionControl(control)
+    }
+
     public var onOutputPresetsRequested: ((UIViewController) -> Void)? {
         get { receiver.onOutputPresetsRequested }
         set { receiver.onOutputPresetsRequested = newValue }
@@ -3531,6 +3570,14 @@ public final class ZYNPGSession {
 }
 
 extension ReceiverViewController {
+    fileprivate func sendProjectionTouch(_ report: Data) {
+        receiver.sendProjectionTouch(report)
+    }
+
+    fileprivate func sendProjectionControl(_ control: String) {
+        if let key = CarPlayControl(rawValue: control) { receiver.press(key) }
+    }
+
     fileprivate var projectionOverview: ProjectionOverview {
         let preset = WiFiPresetStore.lastBound() ?? WiFiPresetStore.selected()
         return ProjectionOverview(
@@ -3560,10 +3607,10 @@ extension ReceiverViewController {
         switch page {
         case .display:
             target = self.page("仪表布局") { [unowned self] in
-                let output: [SettingsRow] = [
-                    .info("输出目标", self.outputTitle),
-                    .field("仪表 IP 地址", self.instrumentAddressField, placeholder: self.initialInstrumentAddress)
-                ]
+                var output: [SettingsRow] = [.info("输出目标", self.outputTitle)]
+                if self.addressKey != nil {
+                    output.append(.field("目标 IP 地址", self.instrumentAddressField, placeholder: self.defaultOutputAddress))
+                }
                 return [SettingsSection("输出预设", footer: self.editingLockedFooter, output), SettingsSection("显示", [
                     .control("仪表显示模式", icon: ("gauge.with.dots.needle.67percent", .systemIndigo), self.ultraModeControl),
                     .control("投屏帧率", icon: ("speedometer", .systemGreen), self.frameRateControl),

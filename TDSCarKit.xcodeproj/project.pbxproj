@@ -52,6 +52,7 @@
 		6C481DFFDB041100E5D7964C /* Sources/TDSCarKitCore/Vendor/BigInt/Random.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47EA3482803B5D87BFD2E97 /* Sources/TDSCarKitCore/Vendor/BigInt/Random.swift */; };
 		716E9590E60B3AFA6E62BF18 /* App/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3685E330EC5277A9DD5661C6 /* App/Assets.xcassets */; };
 		75A29E53D8539252B3301E6E /* App/AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F17EB8379178EF804B1C9770 /* App/AppDelegate.swift */; };
+		75A29E53D8539252B3301E6F /* App/EnhancedPresetOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = F17EB8379178EF804B1C9771 /* App/EnhancedPresetOutput.swift */; };
 		7D5C38AAD75E95261497533A /* App/WiFiPresetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E01738CFB87BC0126A2372B /* App/WiFiPresetStore.swift */; };
 		7E55F26578D4D1E0C0C2E163 /* Sources/TDSCarKitCore/Vendor/BigInt/Words and Bits.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC37FA0EF48A970C0777A23F /* Sources/TDSCarKitCore/Vendor/BigInt/Words and Bits.swift */; };
 		82A602F72884956279B3793B /* App/AirPlayCredentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88EE41E90E802F76407F8E4E /* App/AirPlayCredentials.swift */; };
@@ -174,6 +175,7 @@
 		E6F318F2887324E3221684BE /* Sources/TDSCarKitCore/Vendor/BigInt/Square Root.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/TDSCarKitCore/Vendor/BigInt/Square Root.swift"; sourceTree = "<group>"; };
 		EF58C9479E75E06BDA321A90 /* Sources/TDSCarKitCore/Vendor/BigInt/Division.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/TDSCarKitCore/Vendor/BigInt/Division.swift; sourceTree = "<group>"; };
 		F17EB8379178EF804B1C9770 /* App/AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/AppDelegate.swift; sourceTree = "<group>"; };
+		F17EB8379178EF804B1C9771 /* App/EnhancedPresetOutput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/EnhancedPresetOutput.swift; sourceTree = "<group>"; };
 		FD01B522CF927B62CC738785 /* Sources/TDSCarKitCore/AudioStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/TDSCarKitCore/AudioStream.swift; sourceTree = "<group>"; };
 		7363CE38FC2E2B8EC79091DD /* App/AppReleaseService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/AppReleaseService.swift; sourceTree = "<group>"; };
 		EF380427ACDEC6B0D0675D84 /* App/AppReleaseViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/AppReleaseViews.swift; sourceTree = "<group>"; };
@@ -223,6 +225,7 @@
 				38D49F0CC1029D4F9F7F4714 /* App/AccessoryIdentityStore.swift */,
 				88EE41E90E802F76407F8E4E /* App/AirPlayCredentials.swift */,
 				F17EB8379178EF804B1C9770 /* App/AppDelegate.swift */,
+				F17EB8379178EF804B1C9771 /* App/EnhancedPresetOutput.swift */,
 				EF380427ACDEC6B0D0675D84 /* App/AppReleaseViews.swift */,
 				7363CE38FC2E2B8EC79091DD /* App/AppReleaseService.swift */,
 				0FC063C47C1B6FBDC0FB3C93 /* App/BLEBootstrap.swift */,
@@ -385,6 +388,7 @@
 				EC5EA7011BEF58B18D6A1BA1 /* App/AccessoryIdentityStore.swift in Sources */,
 				82A602F72884956279B3793B /* App/AirPlayCredentials.swift in Sources */,
 				75A29E53D8539252B3301E6E /* App/AppDelegate.swift in Sources */,
+				75A29E53D8539252B3301E6F /* App/EnhancedPresetOutput.swift in Sources */,
 				55285D4FEF6F81A4317B6BCF /* App/AppReleaseViews.swift in Sources */,
 				5622E6B0FD20B264F6535DB5 /* App/AppReleaseService.swift in Sources */,
 				9AA8500AA5EED0F288E24FE1 /* App/BLEBootstrap.swift in Sources */,

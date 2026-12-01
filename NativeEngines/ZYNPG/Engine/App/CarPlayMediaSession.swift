@@ -373,6 +373,10 @@ final class CarPlayMediaSession {
     var isAltScreenNegotiated: Bool { altScreenEnabled && probeReport.enabledFeatures.contains("altScreen") }
 
     /// Momentary HID key: the press report followed by the all-released report.
+    func sendProjectionTouch(_ report: Data) {
+        _ = sendHID(CarPlayInfo.HID.touch, report, label: "触控")
+    }
+
     func pressHID(_ uuid: String, _ report: Data, release: Data) {
         guard sendHID(uuid, report, label: "按键") else { onLog?("按键未发送：事件通道尚未连接"); return }
         _ = sendHID(uuid, release, label: "按键")

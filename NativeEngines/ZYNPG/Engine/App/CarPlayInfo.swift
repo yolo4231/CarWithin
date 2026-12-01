@@ -16,6 +16,7 @@ enum CarPlayInfo {
     ]
     /// HID device uuids; reports name them in hidSendReport.
     enum HID {
+        static let touch = "2a2a2a2a"
         static let knob = "2a2a2a2b"
         static let media = "2a2a2a2c"
         static let telephony = "2a2a2a2d"
@@ -39,7 +40,7 @@ enum CarPlayInfo {
         // Pure rotary/knob primary input (3) keeps the CarPlay focus ring always visible
         // and adapts Maps / Apps to handlebar-only navigation.
         let mainInitialStream: [String: Any] = ["originXPixels": 0, "originYPixels": 0, "zIndex": 0, "uuid": displayID]
-        let display: [String: Any] = ["uuid": displayID, "uid": displayID, "type": 110, "maxFPS": sanitizedFPS(config.maxFPS),
+        var display: [String: Any] = ["uuid": displayID, "uid": displayID, "type": 110, "maxFPS": sanitizedFPS(config.maxFPS),
             "widthPixels": config.width, "heightPixels": config.height,
             "widthPhysical": widthPhysical, "heightPhysical": heightPhysical,
             "features": displayFeatureKnobs, "primaryInputDevice": 3,
@@ -53,11 +54,18 @@ enum CarPlayInfo {
         if config.audioEnabled { var audio = resource; audio["resourceID"] = 2; resources.append(audio) }
         let modes: [String: Any] = ["resources": resources, "appStates": [
             ["appStateID": 2, "state": false], ["appStateID": 1, "speechMode": -1], ["appStateID": 3, "state": false]]]
-        let hidDevices = [
+        var hidDevices = [
             hidDevice(HID.knob, name: "EvoPlay 旋钮", descriptor: knobDescriptor),
             hidDevice(HID.media, name: "EvoPlay 多媒体键", descriptor: mediaDescriptor),
             hidDevice(HID.telephony, name: "EvoPlay 电话键", descriptor: telephonyDescriptor)
         ]
+        if let descriptor = config.projectionTouchDescriptor {
+            hidDevices.insert(hidDevice(HID.touch, name: "EvoPlay 触控屏", descriptor: descriptor), at: 0)
+        }
+        if config.projectionTouchDescriptor != nil {
+            display["features"] = displayFeatureKnobs | 0x08
+            display.removeValue(forKey: "primaryInputDevice")
+        }
         var displays: [[String: Any]] = [display]
         var extendedFeatures = ["vocoderInfo", "enhancedRequestCarUI"]
         if config.altScreenEnabled {

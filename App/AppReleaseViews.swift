@@ -8,6 +8,10 @@ struct ReleaseHistoryView: View {
     }
 
     private static let evoPlayReleases = [
+        EvoPlayRelease(version: "1.2.5", notes: """
+            - 增强仪表接入浏览器、无线 CarLife、AirPlay、九号、台铃和 iPhone 本机输出。
+            - 切换输出预设时保留当前投屏方案，并将融合画面交给对应的输出协议。
+            """),
         EvoPlayRelease(version: "1.2.4", notes: """
             - 重做投屏方案选择页，用卡片显示当前方案和输出目标。
             - 两套方案共用按品牌分组的输出预设目录，极核 AE3 Pro 5 寸及 6.2 寸在切换方案时保留所选车型。

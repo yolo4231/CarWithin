@@ -159,7 +159,7 @@ final class VideoOutputServer {
         }
     }
 
-    func stop() { queue.async { [weak self] in self?.stopOnQueue() } }
+    func stop() { queue.async { [self] in stopOnQueue() } }
 
     // MARK: Listener
 

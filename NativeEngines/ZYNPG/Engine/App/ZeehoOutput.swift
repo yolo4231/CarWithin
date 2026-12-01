@@ -81,7 +81,7 @@ final class ZeehoOutput {
 
     func start(localAddress: String, targetAddress: String, phone: ZeehoPhoneInfo,
                targetFPS: Int = ZeehoOutput.defaultFPS,
-               transport: InstrumentTransportFactory? = nil,
+               transport: InstrumentTransportFactory? = nil, external: Bool = false,
                keyControlEnabled: Bool = true,
                keyMap: ZeehoKeyMapConfig? = nil,
                customLeftDoubleTapAction: ZeehoCustomLeftDoubleTapAction = .playPause,
@@ -103,7 +103,7 @@ final class ZeehoOutput {
             return m
         }()
         let next = Session(queue: queue, altQueue: altQueue, localAddress: localAddress, targetAddress: targetAddress,
-                           phone: phone, targetFPS: targetFPS, transport: transport, keyControlEnabled: keyControlEnabled,
+                           phone: phone, targetFPS: targetFPS, transport: transport, external: external, keyControlEnabled: keyControlEnabled,
                            keyMap: resolvedMap,
                            ultraMode: initialMode, telemetryProvider: initialProvider,
                            fusionOverlayProvider: initialFusionProvider,
@@ -427,6 +427,7 @@ final class ZeehoOutput {
         private let altSlot: DecoderSlot
 
         private let transport: InstrumentTransportFactory?
+        private let external: Bool
         private var connection: (any InstrumentVideoTransport)?
         private var encoderSize: (width: Int, height: Int)?
         private var encoder: H264Encoder?
@@ -443,7 +444,7 @@ final class ZeehoOutput {
         private let ultraRenderer = ZeehoUltraRenderer()
 
         init(queue: DispatchQueue, altQueue: DispatchQueue, localAddress: String, targetAddress: String,
-             phone: ZeehoPhoneInfo, targetFPS: Int, transport: InstrumentTransportFactory?, keyControlEnabled: Bool,
+             phone: ZeehoPhoneInfo, targetFPS: Int, transport: InstrumentTransportFactory?, external: Bool, keyControlEnabled: Bool,
              keyMap: ZeehoKeyMapConfig,
              ultraMode: ReceiverConfiguration.UltraDisplayMode, telemetryProvider: TelemetryProvider?,
              fusionOverlayProvider: FusionOverlayProvider?,
@@ -459,6 +460,7 @@ final class ZeehoOutput {
             self.phone = phone
             self.targetFPS = max(15, min(60, targetFPS))
             self.transport = transport
+            self.external = external
             self.keyControlEnabled = keyControlEnabled
             self.ultraMode = ultraMode
             self.telemetryProvider = telemetryProvider
@@ -518,7 +520,7 @@ final class ZeehoOutput {
         }
 
         func start() {
-            report("正在连接极核仪表…")
+            report(external ? "正在准备输出…" : "正在连接极核仪表…")
             reportPhase(.connecting)
             Thread.detachNewThread { [self] in
                 defer {
@@ -531,7 +533,7 @@ final class ZeehoOutput {
                         ? ReceiverConfiguration.localIPv4Address(inSameSubnet24As: targetAddress)
                         : ReceiverConfiguration.wifiIPv4Address()
                     if failures > 0 && liveLocalIP == nil {
-                        report("等待极核 Wi-Fi 恢复…")
+                        report("等待 Wi-Fi 恢复…")
                         reportPhase(.retrying)
                         Thread.sleep(forTimeInterval: 0.5)
                         continue
@@ -564,7 +566,7 @@ final class ZeehoOutput {
                         encoderSize = size
                         failures = 0
                         onLog("仪表已协商 \(size.width)×\(size.height) · 最高 \(targetFPS) FPS")
-                        report("仪表已连接，等待 CarPlay 画面…")
+                        report(external ? "输出已启动，等待 CarPlay 画面…" : "仪表已连接，等待 CarPlay 画面…")
                         reportPhase(.connectedWaitingVideo)
                         var first = true
                         var nextFrame = ProcessInfo.processInfo.systemUptime

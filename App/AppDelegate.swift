@@ -68,11 +68,15 @@ private final class EvoPlayTabs: UITabBarController {
     private func installTabs() {
         let cast = receiver
         let instrument = instrumentPage()
-        let settings = settingsPage()
+        let settings = cast.rootSettingsPage { [weak self] page in
+            self?.showOutputPresets(from: page)
+        }
+        let settingsNavigation = navigation(settings, "设置", "gearshape")
+        cast.mainSettingsNavigation = settingsNavigation
         viewControllers = [
             navigation(cast, "投屏", "display"),
             navigation(instrument, "仪表", "gauge.with.dots.needle.50percent"),
-            navigation(settings, "设置", "gearshape")
+            settingsNavigation
         ]
         cast.loadViewIfNeeded()
         cast.navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "gearshape"), primaryAction: UIAction { [weak self] _ in
@@ -164,40 +168,12 @@ private final class EvoPlayTabs: UITabBarController {
         )
     }
 
-    private func settingsPage() -> EvoPlayDirectory {
-        return EvoPlayDirectory(
-            title: "设置", overview: { [weak self] in self?.receiver.projectionOverview },
-            sections: [
-                .init(title: "连接与输出", rows: [
-                    .init("Wi-Fi 与预设", "wifi", value: { $0.wifiPreset }) { [weak self] page in
-                        self?.receiver.revealSettings(wifi: .presets, from: page)
-                    },
-                    .init("输出预设", "slider.horizontal.3", value: { "\($0.target) · \($0.frameRate)" }) { [weak self] page in
-                        self?.showOutputPresets(from: page)
-                    },
-                    .init("MFi 认证", "key", value: { $0.identityStatus }) { [weak self] page in
-                        self?.receiver.revealSettings(mfi: true, from: page)
-                    }
-                ]),
-                .init(title: "EvoPlay", rows: [
-                    .init("高级设置", "gearshape", detail: "音频、浏览器与日志") { [weak self] page in
-                        self?.receiver.revealSettings(from: page)
-                    },
-                    .init("版本记录", "clock.arrow.circlepath") { [weak self] page in
-                        self?.receiver.showVersionHistory(from: page)
-                    }
-                ])
-            ]
-        )
-    }
 }
 
 struct ProjectionOverview: Equatable {
     let target: String
     let layout: String
     let frameRate: String
-    let wifiPreset: String
-    let identityStatus: String
 }
 
 @MainActor

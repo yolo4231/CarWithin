@@ -9,6 +9,7 @@ struct ReleaseHistoryView: View {
 
     private static let evoPlayReleases = [
         EvoPlayRelease(version: "1.2.14", notes: """
+            - 画面、声音、后台与画中画等设置直接在「设置」首页显示。
             - 「Wi-Fi 与预设」直接列出已保存的 Wi-Fi，点按即可切换并查看当前使用的预设。
             - 在同一页添加、编辑或扫描仪表 Wi-Fi 预设。
             """),

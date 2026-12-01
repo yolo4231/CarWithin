@@ -110,7 +110,14 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var fetchingNetwork = false
     private var canDetectWiFiName: Bool { (Bundle.main.object(forInfoDictionaryKey: "TDSWiFiNameDetection") as? String) == "YES" }
     /// The settings sheet while it is shown.
-    private weak var settingsNavigation: UINavigationController?
+    private weak var modalSettingsNavigation: UINavigationController?
+    weak var mainSettingsNavigation: UINavigationController?
+    private var settingsNavigation: UINavigationController? {
+        if let modalSettingsNavigation { return modalSettingsNavigation }
+        guard let mainSettingsNavigation,
+              mainSettingsNavigation.tabBarController?.selectedViewController === mainSettingsNavigation else { return nil }
+        return mainSettingsNavigation
+    }
     private let transportProbeButton = UIButton(type: .system)
     private let orientationControl = ChoiceMenu(items: ["横屏", "竖屏"])
     private let wifiPathMonitor = NWPathMonitor(requiredInterfaceType: .wifi)
@@ -2130,13 +2137,13 @@ extension ReceiverViewController {
         view.endEditing(true)
         if let navigation = settingsNavigation {
             if let wifi, activeWiFiForm == nil {
-                navigation.popToRootViewController(animated: false)
+                if presenter?.navigationController !== navigation { navigation.popToRootViewController(animated: false) }
                 navigation.pushViewController(wifiSettingsPage(wifi), animated: true)
             } else if output {
-                navigation.popToRootViewController(animated: false)
+                if presenter?.navigationController !== navigation { navigation.popToRootViewController(animated: false) }
                 navigation.pushViewController(headUnitPage(), animated: true)
             } else if mfi {
-                navigation.popToRootViewController(animated: false)
+                if presenter?.navigationController !== navigation { navigation.popToRootViewController(animated: false) }
                 navigation.pushViewController(mfiPage(), animated: true)
             }
             return
@@ -2152,7 +2159,7 @@ extension ReceiverViewController {
         if let wifi { navigation.pushViewController(wifiSettingsPage(wifi), animated: false) }
         if output { navigation.pushViewController(headUnitPage(), animated: false) }
         if mfi { navigation.pushViewController(mfiPage(), animated: false) }
-        settingsNavigation = navigation
+        modalSettingsNavigation = navigation
         (presenter ?? self).present(navigation, animated: true)
     }
 
@@ -2228,21 +2235,24 @@ extension ReceiverViewController {
 
     // MARK: Root
 
-    fileprivate func rootSettingsPage() -> SettingsPageController {
+    func rootSettingsPage(showOutputPresets: ((UIViewController) -> Void)? = nil) -> SettingsPageController {
         page("设置") { [unowned self] in
             var connection: [SettingsRow] = [
                 .page("使用说明", icon: ("book.fill", .systemOrange)) { [unowned self] in self.usagePage() }
             ]
-            if needsNetworkDetails {
-                connection.append(.page("Wi-Fi 与网络", icon: ("wifi", .systemBlue), detail: { [unowned self] in
-                    self.running || self.waitingForNetwork ? nil : "添加"
-                }) { [unowned self] in self.wifiForm(adding: true) })
+            connection.append(.page("Wi-Fi 与预设", icon: ("wifi", .systemBlue), detail: { WiFiPresetStore.selected()?.ssid ?? "未选择" }) { [unowned self] in self.presetsPage() })
+            let outputDetail: () -> String? = { [unowned self] in self.headUnitOutput.selectedTitle }
+            if let showOutputPresets {
+                connection.append(.action("输出预设", icon: ("slider.horizontal.3", .systemIndigo), detail: outputDetail) { [unowned self] in
+                    guard let presenter = self.settingsNavigation?.topViewController else { return }
+                    showOutputPresets(presenter)
+                })
+            } else {
+                connection.append(.page("输出预设", icon: ("slider.horizontal.3", .systemIndigo), detail: outputDetail) { [unowned self] in self.headUnitPage() })
             }
-            connection.append(.page("Wi-Fi 预设", icon: ("list.bullet", .systemBlue), detail: { WiFiPresetStore.selected()?.ssid ?? "未选择" }) { [unowned self] in self.presetsPage() })
-            connection.append(.action("扫描仪表 Wi-Fi 二维码", icon: ("qrcode.viewfinder", .systemBlue)) { [unowned self] in self.scanInstrumentWiFi() })
-            connection.append(.page("输出预设", icon: ("slider.horizontal.3", .systemIndigo), detail: { [unowned self] in
-                self.headUnitOutput.selectedTitle
-            }) { [unowned self] in self.headUnitPage() })
+            connection.append(.page("MFi 认证", icon: ("key.fill", .systemGreen), detail: { [unowned self] in
+                self.identity == nil ? "未载入" : "已载入"
+            }) { [unowned self] in self.mfiPage() })
             if outputMode == .browser {
                 connection.append(.page("HTTPS 设置", icon: ("lock.shield", .systemBlue)) { [unowned self] in self.httpsSettingsPage() })
             }
@@ -2267,9 +2277,10 @@ extension ReceiverViewController {
                     .control("锁屏与后台继续运行", icon: ("lock.fill", .systemPurple), keepAliveSwitch),
                     .control("画中画开启时机", icon: ("pip.fill", .systemIndigo), pictureInPictureTiming)
                 ]),
-                SettingsSection([
+                SettingsSection("EvoPlay", [
                     .page("诊断与实验", icon: ("stethoscope", .systemTeal)) { [unowned self] in self.diagnosticsPage() },
-                    .page("关于", icon: ("info.circle.fill", .systemGray)) { [unowned self] in self.aboutPage() }
+                    .page("关于", icon: ("info.circle.fill", .systemGray)) { [unowned self] in self.aboutPage() },
+                    .action("版本记录", icon: ("clock.arrow.circlepath", .systemBlue)) { [unowned self] in self.showVersionHistory() }
                 ])
             ]
         }
@@ -3134,9 +3145,7 @@ extension ReceiverViewController {
         return ProjectionOverview(
             target: headUnitOutput.selectedTitle,
             layout: "CarPlay",
-            frameRate: "最高 \(fps) FPS",
-            wifiPreset: WiFiPresetStore.selected()?.ssid ?? "未选择预设",
-            identityStatus: identity == nil ? "未载入" : "已载入"
+            frameRate: "最高 \(fps) FPS"
         )
     }
 

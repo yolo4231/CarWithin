@@ -273,7 +273,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         #if targetEnvironment(simulator)
         log("模拟器无法验证 CoreAccessories 真机能力")
         #else
-        log("正在 iPhone/iPad 真机上运行 EvoPlay（无本机画面渲染）")
+        log("正在 iPhone/iPad 真机上运行 EvoPlay · 增强仪表")
         #endif
 
         NotificationCenter.default.addObserver(self, selector: #selector(willResignActive), name: UIApplication.willResignActiveNotification, object: nil)
@@ -1166,7 +1166,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             height: Int(screen.bounds.height * screen.scale),
             rotation: rotation
         )
-        log("画面计划：\(config.width)×\(config.height) @ \(config.maxFPS) FPS H.264（极核 \(fps) FPS 直通推流）")
+        log("画面计划：\(config.width)×\(config.height) @ \(config.maxFPS) FPS H.264（\(outputTitle) · 输出最高 \(fps) FPS）")
     }
 
     @objc private func toggleSettings() { revealSettings() }
@@ -1500,10 +1500,6 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             wifiTileDot.backgroundColor = .systemGreen
             wifiTileValue.text = zeehoIP
             wifiTileValue.textColor = .systemGreen
-        } else if !needsInstrumentWiFi, let ip = currentStartupAddress {
-            wifiTileDot.backgroundColor = .systemGreen
-            wifiTileValue.text = ip
-            wifiTileValue.textColor = .systemGreen
         } else if boundSSID.isEmpty {
             wifiTileDot.backgroundColor = .tertiaryLabel
             wifiTileValue.text = "未绑定"
@@ -1787,7 +1783,6 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             audioEnabled: false,
             deviceID: ReceiverConfiguration.persistentDeviceID()
         )
-        config.skipsWiFiJoin = true
         configureDisplay(&config)
         do {
             try config.validate(requiresWiFiCredentials: false)
@@ -1841,19 +1836,18 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
         refreshNetworkSummary()
 
-        // 局域网投屏模拟器只关心同网段能否推到 PC，不要求绑定极核热点。
-        let simulator = LANSimulator.isActive
-        guard simulator || !needsInstrumentWiFi || !(ssidField.text ?? "").isEmpty else {
+        let ssid = (ssidField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !ssid.isEmpty else {
             failedAtStepIndex = 0
             failureBadgeText = "未绑定 Wi-Fi"
             refreshConnectionSteps()
-            setStatus("未绑定 Wi-Fi", badge: "请扫码绑定车机热点", tint: .systemOrange, symbol: "qrcode.viewfinder", pulsing: false)
+            setStatus("未绑定 Wi-Fi", badge: "请选择 iPhone 当前连接的 Wi-Fi 预设", tint: .systemOrange, symbol: "qrcode.viewfinder", pulsing: false)
             if autoTriggered {
-                log("自动启动 CarPlay 已中止：尚未绑定极核 Wi-Fi")
+                log("自动启动 CarPlay 已中止：尚未设置 CarPlay Wi-Fi")
                 if UIApplication.shared.applicationState != .active {
                     btAutoStartManager.postBackgroundWakeNotification(
                         title: "无法自动启动 CarPlay",
-                        body: "尚未绑定极核 Wi-Fi，请打开 EvoPlay 扫码绑定"
+                        body: "尚未设置 CarPlay Wi-Fi，请打开 EvoPlay 选择当前 Wi-Fi"
                     )
                 }
             } else {
@@ -1861,7 +1855,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             }
             return
         }
-        guard simulator || !needsInstrumentWiFi || openNetworkSwitch.isOn || !(passwordField.text ?? "").isEmpty else {
+        guard openNetworkSwitch.isOn || !(passwordField.text ?? "").isEmpty else {
             failedAtStepIndex = 0
             failureBadgeText = "缺少 Wi-Fi 密码"
             refreshConnectionSteps()
@@ -1871,7 +1865,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 if UIApplication.shared.applicationState != .active {
                     btAutoStartManager.postBackgroundWakeNotification(
                         title: "无法自动启动 CarPlay",
-                        body: "缺少极核 Wi-Fi 密码，请打开 EvoPlay 设置"
+                        body: "缺少当前 Wi-Fi 密码，请打开 EvoPlay 设置"
                     )
                 }
             } else {
@@ -1887,37 +1881,23 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             beginAutoStartBackgroundTask()
         }
 
-        let address: String
-        if simulator {
-            guard let local = LANSimulator.localAddress else {
-                setStatus("未连接局域网", badge: "请连接与 PC 同一个 Wi-Fi", tint: .systemOrange,
-                          symbol: "wifi.exclamationmark", pulsing: false)
-                log("局域网投屏模拟器：本机没有可用 Wi-Fi 地址，无法连接 \(LANSimulator.host)")
-                return
-            }
-            address = local
-            log("局域网投屏模拟器：使用本机 \(local) → \(LANSimulator.host):\(LANSimulator.port)")
-        } else {
-            guard let local = localCarPlayAddress else {
-                waitForLocalNetwork(autoTriggered: autoTriggered, triggerReason: triggerReason)
-                return
-            }
-            address = local
+        guard let address = localCarPlayAddress else {
+            waitForLocalNetwork(autoTriggered: autoTriggered, triggerReason: triggerReason)
+            return
         }
 
         var config = ReceiverConfiguration(
             name: "EvoPlay",
             address: address,
-            ssid: simulator ? "" : (ssidField.text ?? ""),
+            ssid: ssid,
             password: password,
             wifiChannel: WiFiPresetStore.lastBound()?.channel ?? 36,
             audioEnabled: false,
             deviceID: ReceiverConfiguration.persistentDeviceID()
         )
-        config.skipsWiFiJoin = simulator || !needsInstrumentWiFi
         configureDisplay(&config)
         do {
-            try config.validate(requiresWiFiCredentials: !config.skipsWiFiJoin)
+            try config.validate()
         } catch {
             endAutoStartBackgroundTask()
             if !autoTriggered {
@@ -1955,14 +1935,6 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         localStartupID = startupID
         receiver.onListening = { [weak self] port in
             guard let self, self.running, self.localStartupID == startupID else { return }
-            if LANSimulator.isActive {
-                // PC 上没有真正的车机，iOS 无处建立 CarPlay 会话；这里不再走 iAP2，
-                // 模拟器直接显示仪表画面。
-                self.probeStep = .controlConnected
-                self.log("局域网投屏模拟器：跳过 CarPlay 会话（PC 端无车机），直接推仪表画面")
-                self.refreshConnectionSteps()
-                return
-            }
             var live = config
             live.port = port
             self.sameDevice.start(configuration: live, identity: identity)
@@ -1977,7 +1949,6 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     private var localCarPlayAddress: String? {
-        if !needsInstrumentWiFi { return ReceiverConfiguration.wifiIPv4Address() }
         let boundSSID = (ssidField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let candidate = (usesAE3Transport || externalPreset != nil) ? ReceiverConfiguration.wifiIPv4Address()
             : ReceiverConfiguration.localIPv4Address(inSameSubnet24As: zeehoTargetAddress)
@@ -2031,14 +2002,14 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             guard let self else { return }
             self.stop(preserveFailure: true)
             self.failedAtStepIndex = 0
-            self.failureBadgeText = "未连入极核 Wi-Fi"
+            self.failureBadgeText = "未连接所选 Wi-Fi"
             if autoTriggered {
                 self.lastAutoWakeTimeoutAt = ProcessInfo.processInfo.systemUptime
                 self.lastAutoWakeTriggerReason = triggerReason
                 self.log("自动等待极核 Wi-Fi 超时（45 秒），后续连入 \(zeehoTargetAddress) 所在网络后将自动继续启动 CarPlay")
             }
             self.refreshConnectionSteps()
-            self.setStatus("热点未连接", badge: "请在系统设置连入极核 Wi-Fi", tint: .systemRed, symbol: "wifi.slash", pulsing: false)
+            self.setStatus("热点未连接", badge: "请在系统设置连接所选 Wi-Fi", tint: .systemRed, symbol: "wifi.slash", pulsing: false)
             if autoTriggered && UIApplication.shared.applicationState != .active {
                 self.btAutoStartManager.postBackgroundWakeNotification(
                     title: "等待极核 Wi-Fi 加入",

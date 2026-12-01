@@ -100,15 +100,10 @@ final class SameDeviceProbe: @unchecked Sendable {
     }
 
     private func requestSession(_ configuration: ReceiverConfiguration) throws {
-        let wifi: AccessoryMessages.WiFi? = configuration.skipsWiFiJoin
-            ? nil
-            : try AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password,
-                                         channel: configuration.wifiChannel)
+        let wifi = try AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password,
+                                              channel: configuration.wifiChannel)
         try send(AccessoryMessages.startSession(address: configuration.address, port: configuration.port,
             deviceID: configuration.deviceID, wifi: wifi))
-        if wifi == nil {
-            log("模拟器模式：会话请求不带 Wi-Fi 组，直接让 iOS 连当前局域网地址 \(configuration.address):\(configuration.port)")
-        }
     }
 
     private func log(_ message: String) { DispatchQueue.main.async { [weak self] in self?.onLog?(message) } }

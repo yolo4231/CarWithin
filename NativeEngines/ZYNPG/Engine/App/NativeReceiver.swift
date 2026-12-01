@@ -172,7 +172,7 @@ final class NativeReceiver {
             requestKeyframe: { [weak self] in self?.requestKeyFrame(reason: "极核解码恢复") },
             requestAltKeyframe: { [weak self] in self?.requestAltKeyFrame(reason: "极核副屏解码恢复") },
             onControl: { [weak self] in self?.press($0) })
-        log("无本机渲染模式：请求 \(configuration.width)×\(configuration.height) @ \(configuration.maxFPS) FPS \(configuration.videoCodec.displayName)（极核 \(configuration.zeehoFPS) FPS）；音频走 iPhone/蓝牙")
+        log("增强仪表：请求 \(configuration.width)×\(configuration.height) @ \(configuration.maxFPS) FPS \(configuration.videoCodec.displayName)（输出最高 \(configuration.zeehoFPS) FPS）；音频走 iPhone/蓝牙")
     }
 
     private func listen(configuration: ReceiverConfiguration, identity: AccessoryIdentity, port: UInt16?, onReady: ((UInt16) -> Void)?) {

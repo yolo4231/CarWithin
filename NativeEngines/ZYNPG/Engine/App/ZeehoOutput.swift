@@ -565,7 +565,8 @@ final class ZeehoOutput {
                         }
                         encoderSize = size
                         failures = 0
-                        onLog("仪表已协商 \(size.width)×\(size.height) · 最高 \(targetFPS) FPS")
+                        let sourceLabel = external ? "输出已配置" : "仪表已协商"
+                        onLog("\(sourceLabel) \(size.width)×\(size.height) · 最高 \(targetFPS) FPS")
                         report(external ? "输出已启动，等待 CarPlay 画面…" : "仪表已连接，等待 CarPlay 画面…")
                         reportPhase(.connectedWaitingVideo)
                         var first = true

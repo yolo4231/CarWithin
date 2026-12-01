@@ -54,3 +54,7 @@ Networking/TailingConnection.swift, TailingProtocol.swift and Media/H264Encoder.
 
 The complete combined distribution includes AGPL-3.0-only code and is distributed
 under AGPL-3.0-only. Components retain the licenses noted above.
+EvoPlay native integration adapts the ZEEHO instrument PXC connection,
+handlebar event translation, and Wi-Fi QR parser/scanner from ZYNPG_JH
+(gyqworld/ZYNPG_JH, commit 802bee7, AGPL-3.0-only).
+https://github.com/gyqworld/ZYNPG_JH/tree/802bee7

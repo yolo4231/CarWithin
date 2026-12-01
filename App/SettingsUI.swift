@@ -5,13 +5,15 @@ import UIKit
 final class ChoiceMenu: UIControl {
     private var items: [String]
     private var disabledItems = Set<Int>()
+    private let groups: [(String, [Int])]
     private let button = UIButton(type: .system)
     var selectedSegmentIndex: Int = 0 { didSet { refresh() } }
     var numberOfSegments: Int { items.count }
     var selectedTitle: String { items.indices.contains(selectedSegmentIndex) ? items[selectedSegmentIndex] : "" }
 
-    init(items: [String]) {
+    init(items: [String], groups: [(String, [Int])] = []) {
         self.items = items
+        self.groups = groups
         super.init(frame: .zero)
         var configuration = UIButton.Configuration.plain()
         configuration.image = UIImage(systemName: "chevron.up.chevron.down",
@@ -54,14 +56,18 @@ final class ChoiceMenu: UIControl {
 
     private func refresh() {
         button.configuration?.title = selectedTitle
-        button.menu = UIMenu(children: items.enumerated().map { index, title in
+        let actions = items.enumerated().map { index, title in
             UIAction(title: title, attributes: disabledItems.contains(index) ? .disabled : [],
                      state: index == selectedSegmentIndex ? .on : .off) { [weak self] _ in
                 guard let self, self.selectedSegmentIndex != index else { return }
                 self.selectedSegmentIndex = index
                 self.sendActions(for: .valueChanged)
             }
-        })
+        }
+        let menuItems: [UIMenuElement] = groups.isEmpty ? actions : groups.map { title, indices in
+            UIMenu(title: title, options: .displayInline, children: indices.map { actions[$0] })
+        }
+        button.menu = UIMenu(children: menuItems)
         invalidateIntrinsicContentSize()
         // As a table accessory view the frame is not managed by Auto Layout.
         if let superview { frame.size = intrinsicContentSize; superview.setNeedsLayout() }

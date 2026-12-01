@@ -8,6 +8,8 @@
 
 ## GitHub Actions 构建包
 
-推送到 `main` 或 `ae3-pro` 分支后，`Build iOS IPA` 会运行 PXC 模拟测试并构建 arm64 iOS 应用。也可在 Actions 页面手动运行。成功后从对应运行的 Artifacts 下载 `EvoPlay-AE3-Pro-unsigned`，解压得到未签名 IPA。请用自己的工具签名和安装。公开 CI 构建不包含 MFi 配件身份，实际启动本机 CarPlay 仍需有效身份。
+推送到 `main`、`ae3-pro` 或 `evoplay-native` 分支后，`Build iOS IPA` 会运行 PXC 模拟测试并构建 arm64 iOS 应用。也可在 Actions 页面手动运行。成功后从对应运行的 Artifacts 下载 `EvoPlay-AE3-Pro-unsigned`，解压得到未签名 IPA。请用自己的工具签名和安装。公开 CI 构建不包含 MFi 配件身份，实际启动本机 CarPlay 仍需有效身份。
+
+`evoplay-native` 是首轮原生集成分支。极核 6.2 寸可选 EvoPlay 或 ZYNPG_JH 的 PXC 会话，后者输出 1024×600，并支持已接通的车把键动作。建议分别验证握手、出画及按键。AE3 Pro 仍用 EvoPlay 输出链路，帧率上限可选 25 或 30 FPS。
 
 在 App 中选择「当前输出 → 极核 AE3 Pro 5 寸」。此模式复用极核 PXC 投屏，IP 独立保存，默认 `192.168.0.1`。H.264 输出尺寸取自仪表媒体协商，最高 30 FPS。已在一台 AE3 Pro 实车确认可以投屏，实际帧率取决于仪表取帧速度和连接状况。

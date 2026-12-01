@@ -120,6 +120,11 @@ struct ReleaseHistoryView: View {
     }
 
     private static let evoPlayReleases = [
+        EvoPlayRelease(version: "1.1.0", notes: """
+            - 首页提供按品牌分组的输出目标、Wi-Fi 预设和本机 CarPlay 连接状态。
+            - 极核 6.2 寸可选 EvoPlay 与 ZYNPG_JH 投屏实现，并支持后者的车把按键配置。
+            - AE3 Pro 5 寸可选 25 / 30 FPS，仪表配网支持相机与相册扫码。
+            """),
         EvoPlayRelease(version: "1.0.5", notes: """
             - 极核 AE3 Pro 5 寸预设转为正式支持。
             - AE3 Pro 5 寸仪表投屏上限从 25 FPS 提高至 30 FPS，实际帧率取决于仪表取帧速度和连接状况。

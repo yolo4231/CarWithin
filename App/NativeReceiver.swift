@@ -99,7 +99,8 @@ final class NativeReceiver {
                 self.zeeho.start(localAddress: configuration.address, targetAddress: target, profile: configuration.zeehoProfile, phone: phone,
                     onState: { [weak self] in self?.onZeehoState?($0) },
                     onLog: { [weak self] in self?.log($0) },
-                    requestKeyframe: { [weak self] in self?.requestKeyFrame(reason: "极核解码恢复") })
+                    requestKeyframe: { [weak self] in self?.requestKeyFrame(reason: "极核解码恢复") },
+                    onControl: { [weak self] in self?.press($0) })
             }
             if let target = configuration.ninebotAddress {
                 self.ninebot.start(localAddress: configuration.address, targetAddress: target,

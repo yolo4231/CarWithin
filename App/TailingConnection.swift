@@ -5,9 +5,14 @@ struct TailingDisplayProfile {
     let outputFPS: Int
     let isZeeho: Bool
     var usesInstrumentDimensions = false
+    var usesZYNPGTransport = false
     static let tailing43 = TailingDisplayProfile(width: 480, height: 272, outputFPS: 20, isZeeho: false)
     static let zeeho62 = TailingDisplayProfile(width: 1024, height: 480, outputFPS: 25, isZeeho: true)
     static let zeehoAE3Pro = TailingDisplayProfile(width: 1024, height: 480, outputFPS: 30, isZeeho: true, usesInstrumentDimensions: true)
+
+    static func zynpg62(fps: Int) -> TailingDisplayProfile {
+        TailingDisplayProfile(width: 1024, height: 600, outputFPS: fps, isZeeho: true, usesZYNPGTransport: true)
+    }
 
     func videoSize(reportedWidth: Int, reportedHeight: Int) -> (width: Int, height: Int)? {
         if usesInstrumentDimensions {

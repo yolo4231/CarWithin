@@ -2,7 +2,24 @@ import CoreImage
 import Foundation
 import VideoToolbox
 
-/// Runs codecs and UDP writes off the CarPlay receive queue.
+private protocol ZeehoVideoTransport: Sendable {
+    func start() throws
+    func checkHealth() throws
+    func negotiatedVideoSize() throws -> (width: Int, height: Int)
+    func waitForH264Request() throws
+    func sendH264(_ accessUnit: Data) throws
+    func close()
+}
+
+extension TailingConnection: ZeehoVideoTransport {}
+extension ZeehoConnection: ZeehoVideoTransport {
+    func negotiatedVideoSize() throws -> (width: Int, height: Int) {
+        try checkHealth()
+        return (ZeehoDisplayProfile.zeeho62.width, ZeehoDisplayProfile.zeeho62.height)
+    }
+}
+
+/// Runs codecs and instrument transport off the CarPlay receive queue.
 final class ZeehoOutput {
     private let queue = DispatchQueue(label: "CarWithin.zeeho", qos: .userInitiated)
     private var session: Session?
@@ -10,10 +27,11 @@ final class ZeehoOutput {
     deinit { stop() }
 
     func start(localAddress: String, targetAddress: String, profile: TailingDisplayProfile, phone: TailingPhoneInfo, onState: @escaping (String) -> Void,
-               onLog: @escaping (String) -> Void, requestKeyframe: @escaping () -> Void) {
+               onLog: @escaping (String) -> Void, requestKeyframe: @escaping () -> Void,
+               onControl: @escaping (CarPlayControl) -> Void) {
         stop()
         let next = Session(queue: queue, localAddress: localAddress, targetAddress: targetAddress, profile: profile,
-                           phone: phone, onState: onState, onLog: onLog, requestKeyframe: requestKeyframe)
+                           phone: phone, onState: onState, onLog: onLog, requestKeyframe: requestKeyframe, onControl: onControl)
         session = next
         next.start()
     }
@@ -44,7 +62,8 @@ final class ZeehoOutput {
         private var decodeError: Error?
         private var encoded: Result<H264EncodedFrame, Error>?
 
-        private let connection: TailingConnection
+        private let connection: any ZeehoVideoTransport
+        private let keyTranslator: ZeehoKeyTranslator?
         private let outputFPS: Int
         private var decoder: TailingH264Decoder?
         private var encoder: H264Encoder?
@@ -65,11 +84,21 @@ final class ZeehoOutput {
 
         init(queue: DispatchQueue, localAddress: String, targetAddress: String, profile: TailingDisplayProfile,
              phone: TailingPhoneInfo, onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
-             requestKeyframe: @escaping () -> Void) {
+             requestKeyframe: @escaping () -> Void, onControl: @escaping (CarPlayControl) -> Void) {
             self.queue = queue
             self.outputFPS = profile.outputFPS
-            self.connection = TailingConnection(localIP: localAddress, targetIP: targetAddress,
-                profile: profile, phone: phone, log: onLog)
+            if profile.usesZYNPGTransport {
+                let translator = ZeehoKeyTranslator(keyMap: .load(), onControl: onControl, onLog: onLog)
+                let device = ZeehoPhoneInfo(package: phone.package, versionCode: phone.versionCode, model: phone.model,
+                                             systemVersion: phone.systemVersion, width: phone.width, height: phone.height, rotation: phone.rotation)
+                keyTranslator = translator
+                connection = ZeehoConnection(localIP: localAddress, targetIP: targetAddress, phone: device,
+                                             onKeyEvent: { translator.handle($0) }, log: onLog)
+            } else {
+                keyTranslator = nil
+                connection = TailingConnection(localIP: localAddress, targetIP: targetAddress,
+                                               profile: profile, phone: phone, log: onLog)
+            }
             self.onState = onState
             self.onLog = onLog
             self.requestKeyframe = requestKeyframe
@@ -126,13 +155,14 @@ final class ZeehoOutput {
                     }
                 }
                 connection.close()
+                keyTranslator?.reset()
                 queue.async { [self] in close() }
             }
         }
 
         private var active: Bool { lock.withLock { !cancelled } }
 
-        func cancel() { lock.withLock { cancelled = true }; connection.close() }
+        func cancel() { lock.withLock { cancelled = true }; connection.close(); keyTranslator?.reset() }
 
         func append(_ data: Data, keyframe: Bool) {
             let (accepted, needsKeyframe) = lock.withLock {

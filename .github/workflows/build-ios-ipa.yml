@@ -2,7 +2,7 @@ name: Build iOS IPA
 
 on:
   push:
-    branches: [main, ae3-pro]
+    branches: [main, ae3-pro, evoplay-native]
   workflow_dispatch:
 
 permissions:

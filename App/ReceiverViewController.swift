@@ -175,9 +175,18 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private lazy var pictureInPicture = CarPlayPictureInPicture(surface: videoSurface)
     private let keepAlive = BackgroundKeepAlive()
     private let keepAliveSwitch = UISwitch()
-    private let headUnitOutput = ChoiceMenu(items: ["浏览器", "CarLife", "AirPlay", "台铃 4.3 寸", "九号 5 寸", "极核 6.2 寸", "极核 AE3 Pro 5 寸"])
+    private static func makeOutputMenu() -> ChoiceMenu {
+        ChoiceMenu(items: ["浏览器", "无线 CarLife", "AirPlay", "台铃 4.3 寸", "九号 5 寸", "极核 6.2 寸", "极核 AE3 Pro 5 寸", "iPhone 本机"],
+                   groups: [("极核", [6, 5]), ("九号", [4]), ("台铃", [3]), ("浏览器与车机", [0, 1]), ("Apple 设备", [2, 7])])
+    }
+    private let headUnitOutput = ReceiverViewController.makeOutputMenu()
+    private let homeOutput = ReceiverViewController.makeOutputMenu()
+    private let zeehoImplementation = ChoiceMenu(items: ["EvoPlay · 1024×480", "ZYNPG_JH · 1024×600"])
+    private let ae3OutputRate = ChoiceMenu(items: ["25 FPS", "30 FPS"])
+    private let zynpgOutputRate = ChoiceMenu(items: ["25 FPS", "30 FPS", "60 FPS"])
+    private let stageSummary = StatusLabel()
     private enum HeadUnitOutput: Int {
-        case browser, carLife, airPlay, tailing, ninebot, zeeho, zeehoAE3Pro
+        case browser, carLife, airPlay, tailing, ninebot, zeeho, zeehoAE3Pro, local
         var zeehoProfile: TailingDisplayProfile? {
             switch self {
             case .zeeho: return .zeeho62
@@ -207,6 +216,15 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
     }
     private var outputMode: HeadUnitOutput { HeadUnitOutput(rawValue: headUnitOutput.selectedSegmentIndex) ?? .browser }
+    private var selectedZeehoProfile: TailingDisplayProfile? {
+        if outputMode == .zeeho, zeehoImplementation.selectedSegmentIndex == 1 {
+            return .zynpg62(fps: [25, 30, 60][zynpgOutputRate.selectedSegmentIndex])
+        }
+        if outputMode == .zeehoAE3Pro, ae3OutputRate.selectedSegmentIndex == 0 {
+            return TailingDisplayProfile(width: 1024, height: 480, outputFPS: 25, isZeeho: true, usesInstrumentDimensions: true)
+        }
+        return outputMode.zeehoProfile
+    }
     private let carLifeAddressField = UITextField()
     private let carLifeStatus = StatusLabel()
     private func updateCarLifeStatus(_ message: String) {
@@ -333,7 +351,21 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         startupHint.numberOfLines = 0
         startupHint.adjustsFontForContentSizeCategory = true
         startupHint.isHidden = true
-        let heroStack = UIStackView(arrangedSubviews: [titleStack, explanation, statusRow, startupHint, connectionHelp, receiverPicker, networkSummary])
+        stageSummary.font = .preferredFont(forTextStyle: .footnote)
+        stageSummary.adjustsFontForContentSizeCategory = true
+        stageSummary.textColor = .secondaryLabel
+        stageSummary.numberOfLines = 0
+        let targetLabel = UILabel(); targetLabel.text = "输出目标"; targetLabel.font = .preferredFont(forTextStyle: .subheadline)
+        let targetRow = UIStackView(arrangedSubviews: [targetLabel, UIView(), homeOutput])
+        targetRow.spacing = 6
+        let presetButton = UIButton(type: .system)
+        presetButton.setTitle("输出预设", for: .normal)
+        presetButton.addAction(UIAction { [weak self] _ in self?.revealSettings(output: true) }, for: .touchUpInside)
+        let wifiButton = UIButton(type: .system)
+        wifiButton.setTitle("Wi-Fi 与预设", for: .normal)
+        wifiButton.addAction(UIAction { [weak self] _ in self?.revealSettings(wifi: true) }, for: .touchUpInside)
+        let setupRow = UIStackView(arrangedSubviews: [wifiButton, presetButton]); setupRow.distribution = .fillEqually
+        let heroStack = UIStackView(arrangedSubviews: [titleStack, explanation, statusRow, startupHint, connectionHelp, receiverPicker, networkSummary, targetRow, setupRow, stageSummary])
         heroStack.axis = .vertical; heroStack.spacing = 14
         heroStack.isLayoutMarginsRelativeArrangement = true
         heroStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 22, leading: 20, bottom: 22, trailing: 20)
@@ -539,6 +571,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 if !self.displayedVideo {
                     self.inlineVideoContainer.isHidden = false
                     self.displayedVideo = true; self.statusLabel.text = "正在显示 CarPlay"
+                    self.refreshSessionStages()
                     self.clearStartupHint()
                     self.networkStartupTask?.cancel()
                     self.networkStartupTask = nil
@@ -749,9 +782,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     /// Size, frame rate and codec for the next session from the settings, the known head-unit
     /// screen and any lighter level chosen by "自动重启".
     private func planDisplay(for screen: CarScreen?) -> DisplayPlan {
-        if let profile = outputMode.zeehoProfile {
+        if let profile = selectedZeehoProfile {
             let icon = ReceiverConfiguration.iconSizes[max(0, iconSizeControl.selectedSegmentIndex)].widthMM
-            return DisplayPlan(width: profile.width, height: profile.height, fps: 30, codec: .h264, iconWidthMM: icon)
+            return DisplayPlan(width: profile.width, height: profile.height,
+                               fps: profile.usesZYNPGTransport ? profile.outputFPS : 30, codec: .h264, iconWidthMM: icon)
         }
         if outputMode == .ninebot {
             let icon = ReceiverConfiguration.iconSizes[max(0, iconSizeControl.selectedSegmentIndex)].widthMM
@@ -973,6 +1007,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     private func refreshVideoOutputSummary() {
+        refreshSessionStages()
         videoOutputSwitch.isEnabled = !running && outputMode == .browser
         videoOutputPortField.isEnabled = !running && outputMode == .browser && videoOutputSwitch.isOn
         secureVideoOutputPortField.isEnabled = videoOutputPortField.isEnabled
@@ -1004,6 +1039,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         if !running {
             browserViewersLabel.text = "启动后最多 \(VideoOutputServer.maximumViewers) 台同时观看。"
         }
+    }
+
+    private func refreshSessionStages() {
+        let network = localCarPlayAddress == nil ? "待连接" : "已获取地址"
+        let source = displayedVideo ? "已出画" : running ? "连接中" : "待启动"
+        stageSummary.text = "Wi-Fi：\(network)   ·   本机 CarPlay：\(source)"
     }
     @objc private func toggleHTTPSAddress() {
         UserDefaults.standard.set(!httpsExpanded, forKey: httpsExpandedKey)
@@ -1042,7 +1083,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         log("画面计划：\(plan.width)×\(plan.height) @ \(plan.fps) FPS \(plan.codec.displayName)（\(source)\(lightLevel > 0 ? "，减轻档 \(lightLevel)" : "")）")
         config.browserAudio = soundOutput == .browser && config.videoOutputPort != nil && outputMode == .browser
         if outputMode == .airPlay, config.videoOutputPort != nil { config.airPlayStreamID = UUID() }
-        if let profile = outputMode.zeehoProfile {
+        if let profile = selectedZeehoProfile {
             config.zeehoProfile = profile
             config.zeehoAddress = (selectedZeehoAddressField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -1652,7 +1693,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         driveControl.isEnabled = value
         bluetoothSetupSwitch.isEnabled = value
         transportProbeButton.isEnabled = value
-        headUnitOutput.isEnabled = value
+        [headUnitOutput, homeOutput, zeehoImplementation, ae3OutputRate, zynpgOutputRate].forEach { $0.isEnabled = value }
         zeehoAddressField.isEnabled = value
         zeehoAE3ProAddressField.isEnabled = value
         ninebotAddressField.isEnabled = value
@@ -1881,6 +1922,14 @@ extension ReceiverViewController {
         let migratedOutput = previousOutput.map { $0 == 1 ? HeadUnitOutput.carLife : .browser } ?? legacyOutput
         headUnitOutput.selectedSegmentIndex = (savedOutput.flatMap(HeadUnitOutput.init(rawValue:)) ?? migratedOutput).rawValue
         headUnitOutput.addTarget(self, action: #selector(headUnitOutputChanged), for: .valueChanged)
+        homeOutput.selectedSegmentIndex = headUnitOutput.selectedSegmentIndex
+        homeOutput.addTarget(self, action: #selector(homeOutputChanged), for: .valueChanged)
+        zeehoImplementation.selectedSegmentIndex = min(1, max(0, defaults.integer(forKey: "zeehoImplementation")))
+        ae3OutputRate.selectedSegmentIndex = min(1, max(0, defaults.object(forKey: "ae3OutputRate") as? Int ?? 1))
+        zynpgOutputRate.selectedSegmentIndex = min(2, max(0, defaults.object(forKey: "zynpgOutputRate") as? Int ?? 1))
+        for control in [zeehoImplementation, ae3OutputRate, zynpgOutputRate] {
+            control.addTarget(self, action: #selector(headUnitOutputChanged), for: .valueChanged)
+        }
         zeehoAddressField.text = defaults.string(forKey: "zeehoAddress") ?? "192.168.0.1"
         zeehoAddressField.keyboardType = .decimalPad
         zeehoAddressField.addTarget(self, action: #selector(saveHeadUnitOutput), for: .editingDidEnd)
@@ -1938,13 +1987,21 @@ extension ReceiverViewController {
         UserDefaults.standard.set(zeehoAE3ProAddressField.text ?? "", forKey: "zeehoAE3ProAddress")
         UserDefaults.standard.set(ninebotAddressField.text ?? "", forKey: "ninebotAddress")
         UserDefaults.standard.set(tailingAddressField.text ?? "", forKey: "tailingAddress")
+        UserDefaults.standard.set(zeehoImplementation.selectedSegmentIndex, forKey: "zeehoImplementation")
+        UserDefaults.standard.set(ae3OutputRate.selectedSegmentIndex, forKey: "ae3OutputRate")
+        UserDefaults.standard.set(zynpgOutputRate.selectedSegmentIndex, forKey: "zynpgOutputRate")
         refreshVideoOutputSummary()
     }
     @objc private func headUnitOutputChanged() {
+        homeOutput.selectedSegmentIndex = headUnitOutput.selectedSegmentIndex
         saveHeadUnitOutput()
         refreshVideoOutputSummary()
         updateVideoAspect()
         reloadVisibleSettings()
+    }
+    @objc private func homeOutputChanged() {
+        headUnitOutput.selectedSegmentIndex = homeOutput.selectedSegmentIndex
+        headUnitOutputChanged()
     }
     @objc private func audioSettingChanged() {
         UserDefaults.standard.set(selectedSoundOutput.rawValue, forKey: "soundOutput")
@@ -1961,6 +2018,9 @@ extension ReceiverViewController {
             if wifi, activeWiFiForm == nil {
                 navigation.popToRootViewController(animated: false)
                 navigation.pushViewController(wifiPage(), animated: true)
+            } else if output {
+                navigation.popToRootViewController(animated: false)
+                navigation.pushViewController(headUnitPage(), animated: true)
             }
             return
         }
@@ -2070,8 +2130,10 @@ extension ReceiverViewController {
                 }) { [unowned self] in self.wifiForm(adding: true) })
             }
             connection.append(.page("Wi-Fi 预设", icon: ("list.bullet", .systemBlue), detail: { WiFiPresetStore.selected()?.ssid ?? "未选择" }) { [unowned self] in self.presetsPage() })
-            connection.append(.control("当前输出", icon: ("point.3.connected.trianglepath.dotted", .systemIndigo), headUnitOutput))
-            connection.append(.page("输出设置", icon: ("slider.horizontal.3", .systemGray)) { [unowned self] in self.headUnitPage() })
+            connection.append(.action("扫描仪表 Wi-Fi 二维码", icon: ("qrcode.viewfinder", .systemBlue)) { [unowned self] in self.scanInstrumentWiFi() })
+            connection.append(.page("输出预设", icon: ("slider.horizontal.3", .systemIndigo), detail: { [unowned self] in
+                self.headUnitOutput.selectedTitle
+            }) { [unowned self] in self.headUnitPage() })
             if outputMode == .browser {
                 connection.append(.page("HTTPS 设置", icon: ("lock.shield", .systemBlue)) { [unowned self] in self.httpsSettingsPage() })
             }
@@ -2108,7 +2170,7 @@ extension ReceiverViewController {
 
     fileprivate func displayPage() -> SettingsPageController {
         page("画面") { [unowned self] in
-            if let profile = outputMode.zeehoProfile {
+            if let profile = selectedZeehoProfile {
                 let size = profile.usesInstrumentDimensions ? "按仪表协商" : "\(profile.width)×\(profile.height)"
                 return [
                     SettingsSection(headUnitOutput.selectedTitle, [.info("仪表画面", "\(size) · H.264 · 最高 \(profile.outputFPS) FPS")]),
@@ -2326,6 +2388,29 @@ extension ReceiverViewController {
 
     fileprivate func wifiPage() -> SettingsPageController { wifiForm(adding: false) }
 
+    private func scanInstrumentWiFi() {
+        guard !running, !waitingForNetwork, let presenter = settingsNavigation,
+              presenter.presentedViewController == nil else { return }
+        let scanner = WiFiQRScannerViewController()
+        scanner.modalPresentationStyle = .fullScreen
+        scanner.onScanned = { [weak self] qr in
+            guard let self, !self.running, !self.waitingForNetwork else { return }
+            guard !qr.isWEP, qr.isOpen || (8...63).contains(qr.password.utf8.count) else {
+                self.alert("无法加入此预设", "当前支持开放网络和 WPA/WPA2 热点，请核对二维码后重试。")
+                return
+            }
+            do {
+                try WiFiCredentials.save(qr.password, for: qr.ssid)
+                WiFiPresetStore.upsert(ssid: qr.ssid, channel: 36, isOpen: qr.isOpen)
+                if let preset = WiFiPresetStore.selected() { self.applyWiFiPreset(preset) }
+                self.alert("已保存仪表 Wi-Fi", "请在 iPhone 的 Wi-Fi 设置连接 \(qr.ssid)，再开始投屏。")
+            } catch {
+                self.alert("Wi-Fi 预设未保存", error.localizedDescription)
+            }
+        }
+        presenter.present(scanner, animated: true)
+    }
+
     private func wifiForm(adding: Bool) -> SettingsPageController {
         let editable = !running && !waitingForNetwork
         let form = UUID()
@@ -2427,28 +2512,62 @@ extension ReceiverViewController {
     // MARK: 输出方式
 
     fileprivate func headUnitPage() -> SettingsPageController {
-        page("输出设置") { [unowned self] in
+        page("输出预设") { [unowned self] in
+            let target = SettingsSection([.control("输出目标", icon: ("rectangle.on.rectangle", .systemBlue), headUnitOutput)])
+            let details: [SettingsSection]
             switch outputMode {
-            case .browser: return browserOutputSections()
-            case .carLife: return carLifeOutputSections()
-            case .airPlay: return airPlayOutputSections()
-            case .tailing: return tailingOutputSections()
+            case .browser: details = browserOutputSections()
+            case .carLife: details = carLifeOutputSections()
+            case .airPlay: details = airPlayOutputSections()
+            case .tailing: details = tailingOutputSections()
+            case .local: details = [SettingsSection(footer: "CarPlay 画面和触控留在 iPhone 本机。", [])]
             case .zeeho:
-                return [SettingsSection("极核 AE4 MAX2+ 6.2 寸", footer: "让 iPhone 加入仪表 Wi-Fi，选择同名预设。结束其他投屏，打开仪表投屏后启动 CarPlay。声音由 iPhone 或蓝牙输出。", [
+                var rows: [SettingsRow] = [
                     .field("仪表 IP 地址", zeehoAddressField, placeholder: "192.168.0.1"),
-                    .note(zeehoStatus)
-                ])]
+                    .control("投屏实现", zeehoImplementation)
+                ]
+                if selectedZeehoProfile?.usesZYNPGTransport == true {
+                    rows.append(.control("帧率上限", zynpgOutputRate))
+                    rows.append(.page("车把按键", icon: ("gamecontroller.fill", .systemBlue)) { [unowned self] in self.zeehoKeyPage() })
+                }
+                rows.append(.note(zeehoStatus))
+                details = [SettingsSection("极核 AE4 MAX2+ 6.2 寸", footer: "先退出其他投屏，在仪表上打开投屏。ZYNPG_JH 的 1024×600 输出及车把按键需在对应硬件上验证。", rows)]
             case .zeehoAE3Pro:
-                return [SettingsSection("极核 AE3 Pro 5 寸", footer: "让 iPhone 加入仪表 Wi-Fi，退出原厂投屏，在仪表重新打开投屏后启动 CarPlay。画面尺寸由仪表协商，声音由 iPhone 或蓝牙输出。", [
+                details = [SettingsSection("极核 AE3 Pro 5 寸", footer: "让 iPhone 加入仪表 Wi-Fi，退出原厂投屏，在仪表重新打开投屏后启动 CarPlay。画面尺寸由仪表协商，声音由 iPhone 或蓝牙输出。", [
                     .field("仪表 IP 地址", zeehoAE3ProAddressField, placeholder: "192.168.0.1"),
+                    .control("帧率上限", ae3OutputRate),
                     .note(zeehoStatus)
                 ])]
             case .ninebot:
-                return [SettingsSection("九号 5 寸", footer: "iPhone 加入仪表 Wi-Fi 后，选择对应的 Wi-Fi 预设。先结束其他投屏，再打开仪表的投屏功能。声音由 iPhone 或蓝牙输出，触控在手机上操作。", [
+                details = [SettingsSection("九号 5 寸", footer: "iPhone 加入仪表 Wi-Fi 后，选择对应的 Wi-Fi 预设。先结束其他投屏，再打开仪表的投屏功能。声音由 iPhone 或蓝牙输出，触控在手机上操作。", [
                     .field("仪表 IP 地址", ninebotAddressField, placeholder: "192.168.1.1"),
                     .note(ninebotStatus)
                 ])]
             }
+            return [target] + details
+        }
+    }
+
+    private func zeehoKeyPage() -> SettingsPageController {
+        page("车把按键") { [unowned self] in
+            let keys: [(String, WritableKeyPath<ZeehoKeyMapConfig, ZeehoButtonAction>)] = [
+                ("上", \.upAction), ("下", \.downAction), ("SET", \.setAction), ("返回", \.backAction),
+                ("星键短按", \.customShort), ("星键双击", \.customDouble), ("星键长按", \.customLong)
+            ]
+            let actions = ZeehoButtonAction.allCases.filter { $0 == .none || $0.control != nil }
+            let rows = keys.map { label, key -> SettingsRow in
+                let choice = ChoiceMenu(items: actions.map(\.title))
+                choice.selectedSegmentIndex = actions.firstIndex(of: ZeehoKeyMapConfig.load()[keyPath: key]) ?? 0
+                choice.isEnabled = !running && !waitingForNetwork
+                choice.addAction(UIAction { [weak choice, weak self] _ in
+                    guard let choice, let self, !self.running, !self.waitingForNetwork else { return }
+                    var map = ZeehoKeyMapConfig.load()
+                    map[keyPath: key] = actions[choice.selectedSegmentIndex]
+                    map.save()
+                }, for: .valueChanged)
+                return .control(label, choice)
+            }
+            return [SettingsSection(footer: "下次启动 ZYNPG_JH 投屏方案时生效。", rows)]
         }
     }
 

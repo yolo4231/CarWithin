@@ -8,6 +8,9 @@ struct ReleaseHistoryView: View {
     }
 
     private static let evoPlayReleases = [
+        EvoPlayRelease(version: "1.2.9", notes: """
+            - 增强仪表逐帧释放解码、合成和编码的临时对象，并复用缩放画面的缓冲区，降低连续投屏的内存占用。
+            """),
         EvoPlayRelease(version: "1.2.8", notes: """
             - 修复增强仪表在浏览器等无需目标 IP 的预设下丢弃 CarPlay 主屏和副屏画面的问题。
             - 副屏首帧完成合成并交给输出时，日志会显示对应状态。

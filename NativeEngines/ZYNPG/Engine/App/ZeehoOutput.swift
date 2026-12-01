@@ -44,8 +44,8 @@ final class ZeehoOutput {
         return 2_500_000
     }
 
-    private let queue = DispatchQueue(label: "local.zynpg.jh.zeeho", qos: .userInitiated)
-    private let altQueue = DispatchQueue(label: "local.zynpg.jh.zeeho.alt", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "local.zynpg.jh.zeeho", qos: .userInitiated, autoreleaseFrequency: .workItem)
+    private let altQueue = DispatchQueue(label: "local.zynpg.jh.zeeho.alt", qos: .userInitiated, autoreleaseFrequency: .workItem)
     private let configLock = NSLock()
     private var ultraMode: ReceiverConfiguration.UltraDisplayMode = .overlayBar
     private var keyMap: ZeehoKeyMapConfig = ZeehoKeyMapConfig.load()
@@ -432,6 +432,8 @@ final class ZeehoOutput {
         private var encoderSize: (width: Int, height: Int)?
         private var encoder: H264Encoder?
         private lazy var compositor = CIContext(options: [.useSoftwareRenderer: true, .cacheIntermediates: false])
+        private var canvasResizePool: CVPixelBufferPool?
+        private var outputResizePool: CVPixelBufferPool?
         private var lastKeyframe = -Double.infinity
         private var encoderCreatedAt = -Double.infinity
         private var lastEncoderCreateFailure = -Double.infinity
@@ -562,6 +564,7 @@ final class ZeehoOutput {
                         if let encoderSize, encoderSize != size {
                             encoder?.invalidate()
                             encoder = nil
+                            outputResizePool = nil
                         }
                         encoderSize = size
                         failures = 0
@@ -642,9 +645,15 @@ final class ZeehoOutput {
                                 }
                             }
 
-                            var result = buildFrame().flatMap {
-                                encodeFrameBuffer($0, at: ProcessInfo.processInfo.systemUptime, forceKeyframe: first)
+                            // This thread lives for the whole session. Drain temporary Core Image and codec objects after each frame.
+                            func encodeNextFrame(forceKeyframe: Bool) -> H264EncodedFrame? {
+                                autoreleasepool {
+                                    buildFrame().flatMap {
+                                        encodeFrameBuffer($0, at: ProcessInfo.processInfo.systemUptime, forceKeyframe: forceKeyframe)
+                                    }
+                                }
                             }
+                            var result = encodeNextFrame(forceKeyframe: first)
                             let statusLabel: String
                             switch mode {
                             case .fusionMap: statusLabel = "正在投屏 · 融合地图仪表 · \(targetFPS) FPS"
@@ -653,22 +662,18 @@ final class ZeehoOutput {
                             case .off: statusLabel = "正在投屏 · \(size.width)×\(size.height) · \(targetFPS) FPS"
                             }
                             if result == nil {
-                                result = buildFrame().flatMap {
-                                    encodeFrameBuffer($0, at: ProcessInfo.processInfo.systemUptime, forceKeyframe: true)
-                                }
+                                result = encodeNextFrame(forceKeyframe: true)
                                 let recoveryDeadline = ProcessInfo.processInfo.systemUptime + 3.0
                                 while active && result == nil && ProcessInfo.processInfo.systemUptime < recoveryDeadline {
                                     try current.checkHealth()
                                     Thread.sleep(forTimeInterval: 0.05)
                                     guard active else { break }
-                                    result = buildFrame().flatMap {
-                                        encodeFrameBuffer($0, at: ProcessInfo.processInfo.systemUptime, forceKeyframe: true)
-                                    }
+                                    result = encodeNextFrame(forceKeyframe: true)
                                 }
                                 guard active else { break }
                             }
                             guard let result else { throw ZeehoError.timeout("等待 H.264 编码画面") }
-                            try current.sendH264(result.data)
+                            try autoreleasepool { try current.sendH264(result.data) }
                             if composedMap && !reportedMapOutput {
                                 reportedMapOutput = true
                                 onLog("副屏 111 画面已合成并交给输出（\(size.width)×\(size.height)）")
@@ -824,9 +829,23 @@ final class ZeehoOutput {
             if CVPixelBufferGetWidth(image) == width,
                CVPixelBufferGetHeight(image) == height,
                CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_32BGRA { return image }
+            let isCanvas = width == ZeehoOutput.width && height == ZeehoOutput.height
+            var pool = isCanvas ? canvasResizePool : outputResizePool
+            if pool == nil {
+                let attributes: [CFString: Any] = [
+                    kCVPixelBufferWidthKey: width,
+                    kCVPixelBufferHeightKey: height,
+                    kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
+                    kCVPixelBufferIOSurfacePropertiesKey: [:]
+                ]
+                let status = CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes as CFDictionary, &pool)
+                guard status == kCVReturnSuccess else { throw ConfigurationError("无法创建极核缩放缓冲池（\(status)）") }
+                if isCanvas { canvasResizePool = pool } else { outputResizePool = pool }
+            }
+            guard let pool else { throw ConfigurationError("极核缩放缓冲池不可用") }
             var buffer: CVPixelBuffer?
-            let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
-                                             [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
+            let limits = [kCVPixelBufferPoolAllocationThresholdKey: 4] as CFDictionary
+            let status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(kCFAllocatorDefault, pool, limits, &buffer)
             guard status == kCVReturnSuccess, let buffer else { throw ConfigurationError("无法分配极核缩放画面（\(status)）") }
             // Cover fill：铺满 1024×600，裁掉超出部分，避免上下/左右黑边。
             let source = CIImage(cvPixelBuffer: image)

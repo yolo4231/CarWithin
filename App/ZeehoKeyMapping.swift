@@ -11,14 +11,12 @@ enum ZeehoCustomLeftDoubleTapAction: Int, CaseIterable {
     case playPause = 0
     case hookSwitch = 1
     case disabled = 2
-    case toggleUltraCluster = 3
 
     var title: String {
         switch self {
         case .playPause: "播放 / 暂停"
         case .hookSwitch: "接听 / 挂断电话"
         case .disabled: "关闭（单击无延迟）"
-        case .toggleUltraCluster: "切换 Ultra 全屏仪表"
         }
     }
 
@@ -27,7 +25,6 @@ enum ZeehoCustomLeftDoubleTapAction: Int, CaseIterable {
         case .playPause: .playPause
         case .hookSwitch: .hookSwitch
         case .disabled: nil
-        case .toggleUltraCluster: nil
         }
     }
 
@@ -36,7 +33,6 @@ enum ZeehoCustomLeftDoubleTapAction: Int, CaseIterable {
         case .playPause: .playPause
         case .hookSwitch: .hookSwitch
         case .disabled: .none
-        case .toggleUltraCluster: .home
         }
     }
 }
@@ -53,11 +49,10 @@ enum ZeehoButtonAction: String, CaseIterable, Codable, Sendable {
     case playPause
     case siri
     case hookSwitch
-    case toggleUltraCluster
 
     init(from decoder: Decoder) throws {
         let stored = try decoder.singleValueContainer().decode(String.self)
-        self = stored == "openAppMarket" ? .home : (Self(rawValue: stored) ?? .none)
+        self = ["openAppMarket", "toggleUltraCluster"].contains(stored) ? .home : (Self(rawValue: stored) ?? .none)
     }
 
     var title: String {
@@ -73,7 +68,6 @@ enum ZeehoButtonAction: String, CaseIterable, Codable, Sendable {
         case .playPause: "播放 / 暂停音乐"
         case .siri: "唤醒 Siri"
         case .hookSwitch: "接听 / 挂断电话"
-        case .toggleUltraCluster: "切换融合地图仪表"
         }
     }
 
@@ -90,7 +84,6 @@ enum ZeehoButtonAction: String, CaseIterable, Codable, Sendable {
         case .playPause: "播/停"
         case .siri: "Siri"
         case .hookSwitch: "通话"
-        case .toggleUltraCluster: "融合屏"
         }
     }
 
@@ -107,7 +100,6 @@ enum ZeehoButtonAction: String, CaseIterable, Codable, Sendable {
         case .playPause: .playPause
         case .siri: .siri
         case .hookSwitch: .hookSwitch
-        case .toggleUltraCluster: nil
         }
     }
 }
@@ -133,9 +125,8 @@ struct ZeehoKeyMapConfig: Equatable, Codable, Sendable {
             config = decoded
         } else {
             config = ZeehoKeyMapConfig.defaults
-            if let legacyRaw = defaults.object(forKey: legacyDoubleTapKey) as? Int,
-               let legacy = ZeehoCustomLeftDoubleTapAction(rawValue: legacyRaw) {
-                config.customDouble = legacy.buttonAction
+            if let legacyRaw = defaults.object(forKey: legacyDoubleTapKey) as? Int {
+                config.customDouble = legacyRaw == 3 ? .home : (ZeehoCustomLeftDoubleTapAction(rawValue: legacyRaw)?.buttonAction ?? config.customDouble)
             }
         }
         return config
@@ -157,7 +148,7 @@ struct ZeehoKeyMapConfig: Equatable, Codable, Sendable {
 
 /// 极核（EasyConnect / CarbitLink）物理把件按键手势状态机：
 /// - 上(`0x1050`) / 下(`0x1051`)：默认焦点的上/下移动（映射为上/下移动时按下即发 + 0.4s 后连发）
-/// - SET(`0x1070`)：默认确认 / 融合界面快捷菜单
+/// - SET(`0x1070`)：默认确认
 /// - BACK(`0x0414`)：默认返回（带 0.55s 松开回声抑制）
 /// - `*` 自定义键(`0x1030`)：支持短按 / 双击 / 长按 0.45s 分别映射动作
 final class ZeehoKeyTranslator: @unchecked Sendable {

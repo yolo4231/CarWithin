@@ -92,7 +92,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/evoplay-previews"
           for mode in light dark; do
             xcrun simctl ui "$device" appearance "$mode"
-            for tab in instrument settings scheme presets; do
+            for tab in instrument settings presets; do
               if ! result="$(xcrun simctl launch --terminate-running-process "$device" "$bundle" --preview-tab "$tab" 2>&1)"; then
                 while IFS= read -r diagnostic; do
                   printf '::error::%s\n' "$diagnostic"

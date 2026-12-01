@@ -8,6 +8,10 @@ struct ReleaseHistoryView: View {
     }
 
     private static let evoPlayReleases = [
+        EvoPlayRelease(version: "1.2.11", notes: """
+            - 投屏统一使用经典投屏，保留按品牌分组的输出预设和极核 AE3 Pro 5 寸投屏。
+            - 经典投屏新增 MFi 身份导入入口，并可读取旧版已保存的身份。
+            """),
         EvoPlayRelease(version: "1.2.10", notes: """
             - 经典投屏可读取增强仪表已保存的 MFi 身份。
             - 融合地图仪表修复切换显示模式后的副屏解码恢复，并独立检查副屏画面。

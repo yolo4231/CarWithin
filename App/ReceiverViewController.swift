@@ -1,4 +1,3 @@
-import ZYNPGEngine
 import UIKit
 import SwiftUI
 import AVKit
@@ -34,7 +33,6 @@ enum HeadUnitOutput: Int {
     }
 
     var title: String { Self.titles[rawValue] }
-    var supportsEnhanced: Bool { zeehoProfile != nil }
     var zeehoProfile: TailingDisplayProfile? {
         switch self {
         case .zeeho: return .zeeho62
@@ -42,7 +40,7 @@ enum HeadUnitOutput: Int {
         default: return nil
         }
     }
-    var usesInstrumentWiFi: Bool { self == .tailing || self == .ninebot || supportsEnhanced }
+    var usesInstrumentWiFi: Bool { self == .tailing || self == .ninebot || zeehoProfile != nil }
 }
 
 final class ReceiverViewController: UIViewController, CLLocationManagerDelegate {
@@ -318,6 +316,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     override var prefersHomeIndicatorAutoHidden: Bool { fullscreenContainer != nil }
     private var displayedVideo = false
     private var identity: AccessoryIdentity?
+    private weak var mfiDocumentPicker: UIDocumentPickerViewController?
     private var running = false
     private var lines: [String] = []
     private var launchedTransportTest = false
@@ -1485,7 +1484,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 identity = try AccessoryIdentityStore.importFromDocuments()
                 log("MFi 身份验证通过并已保存到本机 Keychain")
                 saveIdentityImportResult("success: MFi 身份已验证并保存到 Keychain")
-            } else if let keychainIdentity = try? AccessoryIdentityStore.load(preferEnhanced: true) {
+            } else if let keychainIdentity = try? AccessoryIdentityStore.loadAvailableFromKeychain() {
                 identity = keychainIdentity
                 log("已从 Keychain 载入 MFi 身份，ECDSA 自检通过")
             } else {
@@ -1497,7 +1496,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         } catch {
             identity = nil
             statusLabel.text = "尚未导入有效的 MFi 身份"; startButton.isEnabled = false
-            log("请在增强仪表的设置中导入 MFi 证书后，再切回经典投屏。错误：\(error.localizedDescription)")
+            log("请在设置中导入 MFi 证书。错误：\(error.localizedDescription)")
             if importing { saveIdentityImportResult("failure: \(error.localizedDescription)") }
         }
     }
@@ -2113,7 +2112,7 @@ extension ReceiverViewController {
     }
 
     /// Shows settings and, when needed, takes the user to the relevant connection settings.
-    func revealSettings(wifi: Bool = false, output: Bool = false, from presenter: UIViewController? = nil) {
+    func revealSettings(wifi: Bool = false, output: Bool = false, mfi: Bool = false, from presenter: UIViewController? = nil) {
         loadViewIfNeeded()
         view.endEditing(true)
         if let navigation = settingsNavigation {
@@ -2123,6 +2122,9 @@ extension ReceiverViewController {
             } else if output {
                 navigation.popToRootViewController(animated: false)
                 navigation.pushViewController(headUnitPage(), animated: true)
+            } else if mfi {
+                navigation.popToRootViewController(animated: false)
+                navigation.pushViewController(mfiPage(), animated: true)
             }
             return
         }
@@ -2136,6 +2138,7 @@ extension ReceiverViewController {
         navigation.presentationController?.delegate = self
         if wifi { navigation.pushViewController(wifiPage(), animated: false) }
         if output { navigation.pushViewController(headUnitPage(), animated: false) }
+        if mfi { navigation.pushViewController(mfiPage(), animated: false) }
         settingsNavigation = navigation
         (presenter ?? self).present(navigation, animated: true)
     }
@@ -2930,6 +2933,24 @@ extension ReceiverViewController {
         ])
     }
 
+    private func mfiPage() -> SettingsPageController {
+        page("MFi 认证") { [unowned self] in
+            [SettingsSection(footer: self.editingLockedFooter ?? "选择证书文件夹，或一次选中证书链和私钥。导入的身份存入本机钥匙串。", [
+                .info("MFi 身份", self.identity == nil ? "未载入" : "已载入"),
+                .action("从文件导入 MFi 身份", icon: ("folder", .systemBlue)) { [weak self] in self?.pickMFiIdentity() }
+            ])]
+        }
+    }
+
+    private func pickMFiIdentity() {
+        guard canChangeOutput else { alert("请先停止投屏", "停止投屏后即可更换 MFi 身份。"); return }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder, .data], asCopy: false)
+        picker.allowsMultipleSelection = true
+        picker.delegate = self
+        mfiDocumentPicker = picker
+        (settingsNavigation ?? self).present(picker, animated: true)
+    }
+
     private func diagnosticsPage() -> SettingsPageController {
         page("诊断与实验") { [unowned self] in
             [diagnosticsSection()] + experimentSections()
@@ -2997,6 +3018,28 @@ extension ReceiverViewController {
 
 extension ReceiverViewController: UIDocumentPickerDelegate {
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        if controller === mfiDocumentPicker {
+            mfiDocumentPicker = nil
+            let finishImport = { [weak self] in
+                guard let self, self.canChangeOutput else { return }
+                do {
+                    self.identity = try AccessoryIdentityStore.importFromURLs(urls)
+                    self.startButton.isEnabled = true
+                    self.statusLabel.text = "可以开始连接"
+                    self.log("MFi 身份验证通过并已保存到本机钥匙串")
+                    self.reloadVisibleSettings()
+                    self.alert("MFi 身份已导入", "可以使用当前身份开始投屏。")
+                } catch {
+                    self.alert("无法导入 MFi 身份", error.localizedDescription)
+                }
+            }
+            if controller.presentingViewController != nil {
+                controller.dismiss(animated: true, completion: finishImport)
+            } else {
+                DispatchQueue.main.async(execute: finishImport)
+            }
+            return
+        }
         guard let url = urls.first, !running else { return }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
@@ -3063,7 +3106,7 @@ extension ReceiverViewController: PHPickerViewControllerDelegate {
 }
 
 extension ReceiverViewController {
-    var canChangeEngine: Bool { !running && !waitingForNetwork }
+    var canChangeOutput: Bool { !running && !waitingForNetwork }
 
     var projectionOverview: ProjectionOverview {
         let fps = outputMode.usesInstrumentWiFi ? instrumentOutputFPS : planDisplay(for: targetScreen).fps
@@ -3072,9 +3115,7 @@ extension ReceiverViewController {
             layout: "CarPlay",
             frameRate: "最高 \(fps) FPS",
             wifiPreset: WiFiPresetStore.selected()?.ssid ?? "未选择预设",
-            secondaryMap: "增强仪表可用",
-            telemetry: "增强仪表可用",
-            automation: "增强仪表可用"
+            identityStatus: identity == nil ? "未载入" : "已载入"
         )
     }
 
@@ -3086,6 +3127,12 @@ extension ReceiverViewController {
             navigation?.dismiss(animated: true)
         })
         presenter.present(navigation, animated: true)
+    }
+}
+
+private final class ProjectionPageScrollView: UIScrollView {
+    override func touchesShouldCancel(in view: UIView) -> Bool {
+        view is UIButton || super.touchesShouldCancel(in: view)
     }
 }
 

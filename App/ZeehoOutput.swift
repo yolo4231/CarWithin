@@ -2,7 +2,14 @@ import CoreImage
 import Foundation
 import VideoToolbox
 
-import ZYNPGEngine
+protocol InstrumentVideoTransport: AnyObject, Sendable {
+    func start() throws
+    func checkHealth() throws
+    func negotiatedVideoSize() throws -> (width: Int, height: Int)
+    func waitForH264Request() throws
+    func sendH264(_ accessUnit: Data) throws
+    func close()
+}
 
 extension TailingConnection: InstrumentVideoTransport {}
 extension ZeehoConnection: InstrumentVideoTransport {

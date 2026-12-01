@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   build:
+    if: "!contains(github.event.head_commit.message, '[ui-only]')"
     runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
@@ -60,21 +61,27 @@ jobs:
 
   ui-preview:
     if: contains(github.event.head_commit.message, '[ui-preview]')
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 15
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build and open EvoPlay on iPhone Simulator
+      - name: Build EvoPlay for iPhone Simulator
         run: |
           sudo xcode-select --switch /Applications/Xcode_16.4.app/Contents/Developer
           device="$(xcrun simctl list devices available --json | python3 -c 'import json,sys; data=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime in reversed(list(data.values())) for d in runtime if d["name"].startswith("iPhone") and d["isAvailable"]))')"
           xcrun simctl boot "$device"
+          printf "EVOPLAY_SIMULATOR=%s\n" "$device" >> "$GITHUB_ENV"
           xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/evoplay-ui" \
-            ARCHS=x86_64 SWIFT_OPTIMIZATION_LEVEL=-Onone CODE_SIGNING_ALLOWED=NO build -quiet
+            ARCHS=arm64 SWIFT_OPTIMIZATION_LEVEL=-Onone CODE_SIGNING_ALLOWED=NO build -quiet
+
+      - name: Capture light and dark screenshots
+        timeout-minutes: 6
+        run: |
+          device="$EVOPLAY_SIMULATOR"
           xcrun simctl bootstatus "$device" -b
           app="$RUNNER_TEMP/evoplay-ui/Build/Products/Debug-iphonesimulator/TDSCarKit.app"
           bundle="$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")"

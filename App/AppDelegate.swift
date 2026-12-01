@@ -145,10 +145,16 @@ private final class EvoPlayTabs: UITabBarController {
     }
 
     private func appsPage() -> EvoPlayDirectory {
-        EvoPlayDirectory(title: "仪表应用", sections: [
+        let entries = ZYNPGSession.marketItems.map { entry in
+            EvoPlayDirectory.Row(entry.title, entry.icon, entry.detail) { [weak self] in
+                self?.showEnhanced(.marketEntry(entry.id), from: $0)
+            }
+        }
+        return EvoPlayDirectory(title: "仪表应用", sections: [
             .init(title: "应用市场", rows: [
                 .init("投屏到仪表", "square.grid.2x2", "通过车把按键选择和退出应用") { [weak self] in self?.showEnhanced(.market, from: $0) }
-            ])
+            ]),
+            .init(title: "应用目录", rows: entries)
         ])
     }
 
@@ -164,7 +170,7 @@ private final class EvoPlayTabs: UITabBarController {
                     if let enhanced = self?.enhanced { enhanced.show(.display, from: page) }
                     else { self?.evoplay?.revealSettings(output: true, from: page) }
                 },
-                .init("蓝牙自动启停", "bolt.horizontal.circle", "蓝牙连接启动、Wi-Fi 断开停止") { [weak self] in self?.showEnhanced(.automation, from: $0) }
+                .init("蓝牙自动启停", "bolt.horizontal.circle", "蓝牙连接启动，蓝牙或 Wi-Fi 断开停止") { [weak self] in self?.showEnhanced(.automation, from: $0) }
             ]),
             .init(title: "应用", rows: [
                 .init("高级设置", "gearshape", "音频、认证与日志") { [weak self] page in

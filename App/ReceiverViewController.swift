@@ -258,7 +258,6 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var displayedVideo = false
     private var identity: AccessoryIdentity?
     private var running = false
-    private weak var historySheet: UIViewController?
     private var lines: [String] = []
     private var launchedTransportTest = false
 
@@ -1190,6 +1189,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         NSLayoutConstraint.activate(fullscreenConstraints)
         if !sessionHasVehicleButton { addFullscreenExitButton(to: container) }
         navigationController?.setNavigationBarHidden(true, animated: false)
+        tabBarController?.tabBar.isHidden = true
         setNeedsStatusBarAppearanceUpdate(); setNeedsUpdateOfHomeIndicatorAutoHidden()
         if UIDevice.current.userInterfaceIdiom == .pad {
             setNeedsUpdateOfSupportedInterfaceOrientations()
@@ -1260,6 +1260,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             fullscreenContainer = nil
             restoreInlineVideoSurface()
             navigationController?.setNavigationBarHidden(false, animated: false)
+        tabBarController?.tabBar.isHidden = false
             setNeedsUpdateOfSupportedInterfaceOrientations()
             setNeedsStatusBarAppearanceUpdate()
             setNeedsUpdateOfHomeIndicatorAutoHidden()
@@ -2149,19 +2150,10 @@ extension ReceiverViewController {
     func showVersionHistory(from source: UIViewController? = nil) {
         let presenter = settingsNavigation ?? source ?? self
         guard presenter.presentedViewController == nil else { return }
-        let history = ReleaseHistoryView(installed: installedAppVersion, canDownload: { [weak self] in
-            self?.running == false && UIApplication.shared.applicationState == .active
-        })
-        let controller = UIHostingController(rootView: NavigationStack {
-            history.toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { [weak self] in self?.historySheet?.dismiss(animated: true) }
-                }
-            }
-        })
+        let history = ReleaseHistoryView(installed: installedAppVersion, canDownload: { false })
+        let controller = UIHostingController(rootView: ReleaseHistorySheet(history: history))
         controller.modalPresentationStyle = .pageSheet
         controller.sheetPresentationController?.detents = [.large()]
-        historySheet = controller
         presenter.present(controller, animated: true)
     }
 
@@ -3027,5 +3019,20 @@ extension ReceiverViewController {
             navigation?.dismiss(animated: true)
         })
         presenter.present(navigation, animated: true)
+    }
+}
+
+private struct ReleaseHistorySheet: View {
+    let history: ReleaseHistoryView
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            history.toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
     }
 }

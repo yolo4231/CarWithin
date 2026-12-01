@@ -150,15 +150,18 @@ final class VehicleBluetoothAutoStartManager: NSObject, CBCentralManagerDelegate
     }
 
     func suspendMonitoring() {
-        lock.withLock { monitoringActive = false }
-        if let routeObserver {
-            NotificationCenter.default.removeObserver(routeObserver)
-            self.routeObserver = nil
+        let observer = lock.withLock {
+            monitoringActive = false
+            let token = routeObserver
+            routeObserver = nil
+            return token
         }
+        if let observer { NotificationCenter.default.removeObserver(observer) }
         bleQueue.async { [weak self] in
             guard let self else { return }
             self.manualScanRequested = false
             self.central?.stopScan()
+            self.lock.withLock { self._isScanningBLE = false }
             self.disarmBLEConnectionOnQueue()
         }
     }

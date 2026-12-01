@@ -28,12 +28,13 @@ public final class CastPreviewView: UIStackView {
         header.alignment = .center
         addArrangedSubview(header)
 
-        let glass = UIView()
+        let glass = PreviewMapView()
         glass.backgroundColor = UIColor(red: 0.12, green: 0.18, blue: 0.25, alpha: 1)
         glass.layer.cornerRadius = 15
         glass.layer.cornerCurve = .continuous
+        glass.clipsToBounds = true
         glass.heightAnchor.constraint(greaterThanOrEqualToConstant: 94).isActive = true
-        let route = UIImageView(image: UIImage(systemName: "point.topleft.down.to.point.bottomright.curvepath"))
+        let route = UIImageView(image: UIImage(systemName: "location.north.line.fill") ?? UIImage(systemName: "arrow.up.circle.fill"))
         route.contentMode = .scaleAspectFit
         route.tintColor = UIColor(red: 0.33, green: 0.67, blue: 1, alpha: 1)
         route.widthAnchor.constraint(equalToConstant: 54).isActive = true
@@ -130,5 +131,23 @@ public final class CastStepsView: UIStackView {
             label.text = value
             label.textColor = .secondaryLabel
         }
+    }
+}
+
+@MainActor
+private final class PreviewMapView: UIView {
+    override func draw(_ rect: CGRect) {
+        let roads = UIBezierPath()
+        for offset in stride(from: -rect.height, through: rect.width, by: 24) {
+            roads.move(to: CGPoint(x: offset, y: rect.maxY))
+            roads.addLine(to: CGPoint(x: offset + rect.height * 0.7, y: rect.minY))
+        }
+        for offset in stride(from: -rect.width * 0.35, through: rect.height, by: 21) {
+            roads.move(to: CGPoint(x: rect.minX, y: offset))
+            roads.addLine(to: CGPoint(x: rect.maxX, y: offset + rect.width * 0.35))
+        }
+        roads.lineWidth = 0.8
+        UIColor.white.withAlphaComponent(0.10).setStroke()
+        roads.stroke()
     }
 }

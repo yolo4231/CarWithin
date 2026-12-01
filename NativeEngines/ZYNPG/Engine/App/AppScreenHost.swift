@@ -281,6 +281,12 @@ final class AppScreenHost {
         render()
     }
 
+    func openEntry(id: String) {
+        guard let entry = AppMarketCatalog.entries.first(where: { $0.id == id }) else { return }
+        activate()
+        activateEntry(entry)
+    }
+
     private func activateEntry(_ entry: MarketEntry) {
         switch entry.action {
         case .hongguo:

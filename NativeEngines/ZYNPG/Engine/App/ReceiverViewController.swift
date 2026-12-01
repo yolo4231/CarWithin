@@ -99,6 +99,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let autoStopControl = ChoiceMenu(items: ReceiverConfiguration.DisconnectAutoStop.allCases.map(\.title))
     private let stopNavigationOnExitSwitch = UISwitch()
     private let btAutoStartSwitch = UISwitch()
+    private let btAutoStopSwitch = UISwitch()
+    private var sawBoundBluetooth = false
+    private var bluetoothLostSince: TimeInterval?
+
     private let showAllAutoWakeBleSwitch = UISwitch()
     private let altScreenSwitch = UISwitch()
     private let showAllBleSwitch = UISwitch()
@@ -2303,14 +2307,37 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         disconnectWatchdog?.cancel()
         disconnectWatchdog = nil
         wifiDisconnectedSince = nil
+        sawBoundBluetooth = false
+        bluetoothLostSince = nil
+    }
+
+    private func evaluateBluetoothAutoStop(now: TimeInterval) -> Bool {
+        let snapshot = btAutoStartManager.snapshot
+        guard btAutoStopSwitch.isOn, snapshot.hasAnyBinding else {
+            sawBoundBluetooth = false
+            bluetoothLostSince = nil
+            return false
+        }
+        if snapshot.bleConnected || snapshot.classicConnected {
+            sawBoundBluetooth = true
+            bluetoothLostSince = nil
+            return false
+        }
+        guard sawBoundBluetooth else { return false }
+        if bluetoothLostSince == nil { bluetoothLostSince = now }
+        guard let since = bluetoothLostSince, now - since >= 15 else { return false }
+        log("绑定的车机蓝牙断开 15 秒，自动关闭 CarPlay")
+        stop(endNavigationIfEnabled: true, reason: "蓝牙断开自动关闭")
+        return true
     }
 
     private func evaluateDisconnectWatchdog() {
         guard running, !stoppingGracefully, !LANSimulator.isActive else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if evaluateBluetoothAutoStop(now: now) { return }
         let lostWiFi = (currentStartupAddress == nil)
         let lostZeeho = (zeehoPhase == .retrying)
         if lostWiFi || lostZeeho {
-            let now = ProcessInfo.processInfo.systemUptime
             let timeout = selectedAutoStop.rawValue
             if wifiDisconnectedSince == nil {
                 wifiDisconnectedSince = now
@@ -2458,6 +2485,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         receiver.setUltraDisplayMode(mode)
         refreshZeehoSummary()
         reloadVisibleSettings()
+    }
+
+    @objc private func bluetoothAutoStopChanged() {
+        UserDefaults.zynpg.set(btAutoStopSwitch.isOn, forKey: "stopOnBoundBluetoothLoss")
+        sawBoundBluetooth = false
+        bluetoothLostSince = nil
     }
 
     @objc private func autoStopChanged() {
@@ -2727,6 +2760,8 @@ extension ReceiverViewController {
         let autoStopOption = ReceiverConfiguration.DisconnectAutoStop(rawValue: savedAutoStop) ?? .defaultOption
         autoStopControl.selectedSegmentIndex = ReceiverConfiguration.DisconnectAutoStop.allCases.firstIndex(of: autoStopOption) ?? 1
         autoStopControl.addTarget(self, action: #selector(autoStopChanged), for: .valueChanged)
+        btAutoStopSwitch.isOn = defaults.bool(forKey: "stopOnBoundBluetoothLoss")
+        btAutoStopSwitch.addTarget(self, action: #selector(bluetoothAutoStopChanged), for: .valueChanged)
 
         let stopNaviDefault = defaults.object(forKey: "stopNavigationOnCarPlayExit") as? Bool ?? true
         stopNavigationOnExitSwitch.isOn = stopNaviDefault
@@ -3700,6 +3735,7 @@ extension ReceiverViewController: UIDocumentPickerDelegate {
 public final class ZYNPGSession {
     public enum Page {
         case display, telemetry, navigation, automation, controls, wifi, settings, market
+        case marketEntry(String)
     }
 
     private let receiver = ReceiverViewController()
@@ -3717,6 +3753,20 @@ public final class ZYNPGSession {
         receiver.deactivateEngine()
     }
 
+    public struct MarketItem {
+        public let id: String
+        public let title: String
+        public let detail: String
+        public let icon: String
+    }
+
+    public static var marketItems: [MarketItem] {
+        AppMarketCatalog.entries.map { item in
+            let detail = item.id == "hongguo" && !HongguoCoreBridge.shared.symbolsResolved ? "红果核心未安装" : item.subtitle
+            return MarketItem(id: item.id, title: item.title, detail: detail, icon: item.symbolName)
+        }
+    }
+
     public func show(_ page: Page, from presenter: UIViewController) {
         receiver.showEvoPlayPage(page, from: presenter)
     }
@@ -3732,16 +3782,34 @@ extension ReceiverViewController {
         audioRouteManager.stopMonitoring()
     }
 
+    private func openEvoPlayMarket(_ id: String?, from presenter: UIViewController) {
+        guard running && (zeehoPhase == .streaming || LANSimulator.isActive) else {
+            let alert = UIAlertController(title: "仪表应用市场", message: "极核增强方案开始出画后，即可将应用市场投到仪表。", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "好", style: .default))
+            presenter.present(alert, animated: true)
+            return
+        }
+        guard let id else {
+            openAppMarket(from: presenter)
+            return
+        }
+        if id == "hongguo", !HongguoCoreBridge.shared.symbolsResolved {
+            let alert = UIAlertController(title: "红果短剧", message: "当前版本缺少红果播放核心。", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "好", style: .default))
+            presenter.present(alert, animated: true)
+            return
+        }
+        AppScreenHost.shared.openEntry(id: id)
+    }
+
     fileprivate func showEvoPlayPage(_ page: ZYNPGSession.Page, from presenter: UIViewController) {
         loadViewIfNeeded()
         if case .market = page {
-            guard running && (zeehoPhase == .streaming || LANSimulator.isActive) else {
-                let alert = UIAlertController(title: "仪表应用市场", message: "极核增强方案开始出画后，即可将应用市场投到仪表。", preferredStyle: .alert)
-                alert.addAction(UIAlertAction(title: "好", style: .default))
-                presenter.present(alert, animated: true)
-                return
-            }
-            openAppMarket(from: presenter)
+            openEvoPlayMarket(nil, from: presenter)
+            return
+        }
+        if case .marketEntry(let id) = page {
+            openEvoPlayMarket(id, from: presenter)
             return
         }
         let root = rootSettingsPage()
@@ -3764,8 +3832,9 @@ extension ReceiverViewController {
             }
         case .automation:
             target = self.page("自动启停") { [unowned self] in
-                [SettingsSection("车辆连接", footer: "绑定 BLE 或经典蓝牙后可触发启动。断开车机热点达到设定时间后自动停止。", [
+                [SettingsSection("车辆连接", footer: "绑定 BLE 或经典蓝牙后可自动启动。可选蓝牙断开 15 秒停止，或按设定时间在车机热点断开后停止。", [
                     .page("车机蓝牙自动唤醒", icon: ("bolt.horizontal.circle.fill", .systemBlue)) { self.bluetoothAutoStartPage() },
+                    .control("车机蓝牙断开自动停止", icon: ("antenna.radiowaves.left.and.right.slash", .systemOrange), self.btAutoStopSwitch),
                     .control("断网自动关闭 CarPlay", icon: ("wifi.slash", .systemOrange), self.autoStopControl),
                     .control("退出 CarPlay 自动结束导航", icon: ("location.slash.fill", .systemRed), self.stopNavigationOnExitSwitch)
                 ])]
@@ -3773,7 +3842,7 @@ extension ReceiverViewController {
         case .telemetry: target = obdPage()
         case .controls: target = handlebarKeyConfigPage()
         case .wifi: target = presetsPage()
-        case .settings, .market: target = root
+        case .settings, .market, .marketEntry: target = root
         }
         let navigation = UINavigationController(rootViewController: target)
         target.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self, weak navigation] _ in

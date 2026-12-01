@@ -1,3 +1,4 @@
+import ZYNPGEngine
 import UIKit
 import SwiftUI
 import AVKit
@@ -133,6 +134,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private func updateZeehoStatus(_ message: String) {
         zeehoStatus.text = message
         zeehoCardStatus.text = message
+        if isViewLoaded { refreshSessionStages() }
     }
     private let ninebotCard = UIStackView()
     private let ninebotCardStatus = UILabel()
@@ -141,6 +143,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private func updateNinebotStatus(_ message: String) {
         ninebotStatus.text = message
         ninebotCardStatus.text = message
+        if isViewLoaded { refreshSessionStages() }
     }
     private let tailingCard = UIStackView()
     private let tailingCardStatus = UILabel()
@@ -148,6 +151,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let tailingStatus = StatusLabel()
     private func updateTailingStatus(_ message: String) {
         tailingStatus.text = message; tailingCardStatus.text = message
+        if isViewLoaded { refreshSessionStages() }
     }
     private let carLifeCard = UIStackView()
     private let airPlayCard = UIStackView()
@@ -162,6 +166,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var needsNetworkDetails: Bool { modeControl.selectedSegmentIndex != 0 || bluetoothSetupSwitch.isOn }
     private let startButton = UIButton(type: .system)
     private let heading = UILabel()
+    private let dashboardTitle = UILabel()
     private let explanation = UILabel()
     private let statusLabel = UILabel()
     private let startupHint = UILabel()
@@ -184,7 +189,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let zeehoImplementation = ChoiceMenu(items: ["EvoPlay · 1024×480", "ZYNPG_JH · 1024×600"])
     private let ae3OutputRate = ChoiceMenu(items: ["25 FPS", "30 FPS"])
     private let zynpgOutputRate = ChoiceMenu(items: ["25 FPS", "30 FPS", "60 FPS"])
-    private let stageSummary = StatusLabel()
+    private let castPreview = CastPreviewView()
+    private let castSteps = CastStepsView()
     private enum HeadUnitOutput: Int {
         case browser, carLife, airPlay, tailing, ninebot, zeeho, zeehoAE3Pro, local
         var zeehoProfile: TailingDisplayProfile? {
@@ -299,7 +305,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "gearshape.fill"), style: .plain, target: self, action: #selector(toggleSettings))
         navigationItem.rightBarButtonItem?.accessibilityLabel = "设置"
         locationManager.delegate = self
-        heading.font = .systemFont(ofSize: 32, weight: .bold)
+        dashboardTitle.text = "仪表投屏"
+        dashboardTitle.font = .preferredFont(forTextStyle: .largeTitle)
+        dashboardTitle.adjustsFontForContentSizeCategory = true
         heading.numberOfLines = 0
 
         explanation.font = .preferredFont(forTextStyle: .body); explanation.textColor = .secondaryLabel; explanation.numberOfLines = 0
@@ -328,50 +336,68 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         connectionHelp.font = .preferredFont(forTextStyle: .body)
         connectionHelp.textColor = .secondaryLabel; connectionHelp.numberOfLines = 0
         receiverPicker.configuration = .bordered(); receiverPicker.showsMenuAsPrimaryAction = true
-        let heroIcon = UIImageView(image: UIImage(systemName: "car.side.fill"))
-        heroIcon.tintColor = .systemBlue
-        heroIcon.contentMode = .scaleAspectFit
-        heroIcon.widthAnchor.constraint(equalToConstant: 48).isActive = true
-        heroIcon.heightAnchor.constraint(equalToConstant: 48).isActive = true
-        let titleStack = UIStackView(arrangedSubviews: [heroIcon, heading])
-        titleStack.axis = .horizontal; titleStack.alignment = .center; titleStack.spacing = 14
-        let statusIcon = UIImageView(image: UIImage(systemName: "circle.fill"))
-        statusIcon.tintColor = .systemBlue
-        statusIcon.contentMode = .scaleAspectFit
-        statusIcon.widthAnchor.constraint(equalToConstant: 9).isActive = true
-        statusIcon.heightAnchor.constraint(equalToConstant: 9).isActive = true
-        let statusRow = UIStackView(arrangedSubviews: [statusIcon, statusLabel])
-        statusRow.axis = .horizontal; statusRow.alignment = .center; statusRow.spacing = 8
-        statusRow.isLayoutMarginsRelativeArrangement = true
-        statusRow.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)
-        statusRow.backgroundColor = UIColor.systemBlue.withAlphaComponent(0.1)
-        statusRow.layer.cornerRadius = 12; statusRow.layer.cornerCurve = .continuous
         startupHint.font = .preferredFont(forTextStyle: .footnote)
         startupHint.textColor = .secondaryLabel
         startupHint.numberOfLines = 0
         startupHint.adjustsFontForContentSizeCategory = true
         startupHint.isHidden = true
-        stageSummary.font = .preferredFont(forTextStyle: .footnote)
-        stageSummary.adjustsFontForContentSizeCategory = true
-        stageSummary.textColor = .secondaryLabel
-        stageSummary.numberOfLines = 0
-        let targetLabel = UILabel(); targetLabel.text = "输出目标"; targetLabel.font = .preferredFont(forTextStyle: .subheadline)
-        let targetRow = UIStackView(arrangedSubviews: [targetLabel, UIView(), homeOutput])
-        targetRow.spacing = 6
-        let presetButton = UIButton(type: .system)
-        presetButton.setTitle("输出预设", for: .normal)
-        presetButton.addAction(UIAction { [weak self] _ in self?.revealSettings(output: true) }, for: .touchUpInside)
+
+        let targetLabel = UILabel()
+        targetLabel.text = "输出目标"
+        targetLabel.font = .preferredFont(forTextStyle: .subheadline)
+        targetLabel.adjustsFontForContentSizeCategory = true
+        let outputIcon = UIImageView(image: UIImage(systemName: "display"))
+        outputIcon.tintColor = .systemBlue
+        outputIcon.contentMode = .scaleAspectFit
+        outputIcon.widthAnchor.constraint(equalToConstant: 24).isActive = true
+        let targetRow = UIStackView(arrangedSubviews: [outputIcon, targetLabel, UIView(), homeOutput])
+        targetRow.spacing = 10
+        targetRow.alignment = .center
+        targetRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+
         let wifiButton = UIButton(type: .system)
-        wifiButton.setTitle("Wi-Fi 与预设", for: .normal)
+        var wifi = UIButton.Configuration.plain()
+        wifi.title = "Wi-Fi 与预设"
+        wifi.image = UIImage(systemName: "wifi")
+        wifi.imagePadding = 10
+        wifi.contentInsets = .init(top: 12, leading: 0, bottom: 12, trailing: 0)
+        wifiButton.configuration = wifi
+        wifiButton.contentHorizontalAlignment = .leading
         wifiButton.addAction(UIAction { [weak self] _ in self?.revealSettings(wifi: true) }, for: .touchUpInside)
-        let setupRow = UIStackView(arrangedSubviews: [wifiButton, presetButton]); setupRow.distribution = .fillEqually
-        let heroStack = UIStackView(arrangedSubviews: [titleStack, explanation, statusRow, startupHint, connectionHelp, receiverPicker, networkSummary, targetRow, setupRow, stageSummary])
-        heroStack.axis = .vertical; heroStack.spacing = 14
-        heroStack.isLayoutMarginsRelativeArrangement = true
-        heroStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 22, leading: 20, bottom: 22, trailing: 20)
-        heroStack.backgroundColor = .secondarySystemGroupedBackground
-        heroStack.layer.cornerRadius = 24; heroStack.layer.cornerCurve = .continuous
-        let stack = UIStackView(arrangedSubviews: [heroStack])
+        networkSummary.font = .preferredFont(forTextStyle: .caption1)
+        networkSummary.textColor = .secondaryLabel
+        networkSummary.numberOfLines = 0
+        let connection = UIStackView(arrangedSubviews: [targetRow, wifiButton, networkSummary])
+        connection.axis = .vertical
+        connection.backgroundColor = .secondarySystemGroupedBackground
+        connection.layer.cornerRadius = 16
+        connection.layer.cornerCurve = .continuous
+        connection.isLayoutMarginsRelativeArrangement = true
+        connection.directionalLayoutMargins = .init(top: 5, leading: 14, bottom: 12, trailing: 14)
+
+        let presetButton = UIButton(type: .system)
+        presetButton.setTitle("EvoPlay · 编辑输出预设", for: .normal)
+        presetButton.contentHorizontalAlignment = .leading
+        presetButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
+        presetButton.addAction(UIAction { [weak self] _ in self?.revealSettings(output: true) }, for: .touchUpInside)
+
+        func sectionTitle(_ title: String) -> UILabel {
+            let label = UILabel()
+            label.text = title
+            label.font = .preferredFont(forTextStyle: .headline)
+            label.adjustsFontForContentSizeCategory = true
+            return label
+        }
+        let header = UIStackView(arrangedSubviews: [dashboardTitle, statusLabel])
+        header.axis = .vertical
+        header.spacing = 4
+        let connectionBlock = UIStackView(arrangedSubviews: [sectionTitle("连接设置"), connection, presetButton])
+        connectionBlock.axis = .vertical
+        connectionBlock.spacing = 7
+        let stages = UIStackView(arrangedSubviews: [sectionTitle("投屏进度"), castSteps])
+        stages.axis = .vertical
+        stages.spacing = 8
+        let stack = UIStackView(arrangedSubviews: [header, castPreview, connectionBlock, stages, startupHint, startButton])
         configureSettingsControls()
         if #available(iOS 17.0, *) {
             registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _: UITraitCollection) in self.applyAppearance() }
@@ -379,14 +405,17 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         applyAppearance()
         refreshVideoOutputSummary()
 
-        startButton.configuration = .filled(); startButton.setTitle("启动本机 CarPlay", for: .normal)
+        startButton.configuration = .filled(); startButton.setTitle("开始投屏", for: .normal)
         startButton.addTarget(self, action: #selector(toggleReceiver), for: .touchUpInside)
         startButton.configuration?.cornerStyle = .large
         startButton.configuration?.image = UIImage(systemName: "play.fill")
         startButton.configuration?.imagePadding = 8
         startButton.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 18, leading: 24, bottom: 18, trailing: 24)
-        heroStack.addArrangedSubview(startButton)
 
+
+        if UIDevice.current.userInterfaceIdiom != .phone {
+            stack.addArrangedSubview(receiverPicker)
+        }
         let browserIcon = UIImageView(image: UIImage(systemName: "globe"))
         browserIcon.tintColor = .systemGreen; browserIcon.contentMode = .scaleAspectFit
         browserIcon.widthAnchor.constraint(equalToConstant: 22).isActive = true
@@ -546,15 +575,15 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         scroll.keyboardDismissMode = .interactive
         scroll.panGestureRecognizer.require(toFail: videoSurface.touchOwnershipGestureRecognizer)
         view.addSubview(scroll); scroll.addSubview(stack)
-        let preferredWidth = stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -48)
+        let preferredWidth = stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -36)
         preferredWidth.priority = UILayoutPriority(999)
         NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), scroll.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 24),
             stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -24),
             stack.centerXAnchor.constraint(equalTo: scroll.frameLayoutGuide.centerXAnchor),
-            preferredWidth, stack.widthAnchor.constraint(lessThanOrEqualTo: scroll.frameLayoutGuide.widthAnchor, constant: -48),
+            preferredWidth, stack.widthAnchor.constraint(lessThanOrEqualTo: scroll.frameLayoutGuide.widthAnchor, constant: -36),
             stack.widthAnchor.constraint(lessThanOrEqualToConstant: 720)
         ])
         receiver.onLog = { [weak self] in self?.log($0) }; bluetooth.onLog = { [weak self] in self?.log($0) }
@@ -1044,7 +1073,25 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private func refreshSessionStages() {
         let network = localCarPlayAddress == nil ? "待连接" : "已获取地址"
         let source = displayedVideo ? "已出画" : running ? "连接中" : "待启动"
-        stageSummary.text = "Wi-Fi：\(network)   ·   本机 CarPlay：\(source)"
+        let state: String
+        switch outputMode {
+        case .zeeho, .zeehoAE3Pro: state = running ? (zeehoCardStatus.text ?? "连接中") : "待启动"
+        case .ninebot: state = running ? (ninebotCardStatus.text ?? "连接中") : "待启动"
+        case .tailing: state = running ? (tailingCardStatus.text ?? "连接中") : "待启动"
+        case .local: state = source
+        case .browser: state = running ? "服务已启动" : "待启动"
+        case .airPlay: state = airPlayReady ? "已连接" : running ? "待连接" : "待启动"
+        case .carLife: state = running ? "协商中" : "待启动"
+        }
+        let isAE3 = outputMode == .zeehoAE3Pro
+        castPreview.update(
+            model: homeOutput.selectedTitle,
+            state: displayedVideo ? "正在投屏" : running || waitingForNetwork ? "连接中" : "待启动",
+            active: displayedVideo,
+            details: isAE3 ? "5 英寸仪表" : "CarPlay 输出",
+            fps: isAE3 ? "最高 \(ae3OutputRate.selectedTitle)" : ""
+        )
+        castSteps.update(network: network, carPlay: source, output: state)
     }
     @objc private func toggleHTTPSAddress() {
         UserDefaults.standard.set(!httpsExpanded, forKey: httpsExpandedKey)
@@ -1675,7 +1722,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         refreshVideoOutputSummary()
         startButton.isEnabled = identity != nil
         startButton.configuration?.image = UIImage(systemName: "play.fill")
-        startButton.setTitle(remote ? "连接到 iPad" : local ? "启动本机 CarPlay" : "启动 CarPlay 接收屏", for: .normal)
+        startButton.setTitle(remote ? "连接到 iPad" : local ? "开始投屏" : "启动 CarPlay 接收屏", for: .normal)
         statusLabel.text = identity == nil ? "需要导入 MFi 身份" : remote ? "请选择接收端" : "准备就绪"
         refreshCurrentNetwork(requestPermission: false)
     }
@@ -2012,7 +2059,8 @@ extension ReceiverViewController {
     }
 
     /// Shows settings and, when needed, takes the user to the relevant connection settings.
-    func revealSettings(wifi: Bool = false, output: Bool = false) {
+    func revealSettings(wifi: Bool = false, output: Bool = false, from presenter: UIViewController? = nil) {
+        loadViewIfNeeded()
         view.endEditing(true)
         if let navigation = settingsNavigation {
             if wifi, activeWiFiForm == nil {
@@ -2035,7 +2083,7 @@ extension ReceiverViewController {
         if wifi { navigation.pushViewController(wifiPage(), animated: false) }
         if output { navigation.pushViewController(headUnitPage(), animated: false) }
         settingsNavigation = navigation
-        present(navigation, animated: true)
+        (presenter ?? self).present(navigation, animated: true)
     }
 
     fileprivate func settingsDismissed() {
@@ -2098,8 +2146,8 @@ extension ReceiverViewController {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
 
-    private func showVersionHistory() {
-        let presenter = settingsNavigation ?? self
+    func showVersionHistory(from source: UIViewController? = nil) {
+        let presenter = settingsNavigation ?? source ?? self
         guard presenter.presentedViewController == nil else { return }
         let history = ReleaseHistoryView(installed: installedAppVersion, canDownload: { [weak self] in
             self?.running == false && UIApplication.shared.applicationState == .active
@@ -2965,5 +3013,19 @@ extension ReceiverViewController: PHPickerViewControllerDelegate {
                 UserDefaults.standard.set(png, forKey: Self.customVehicleIconKey)
             }
         }
+    }
+}
+
+extension ReceiverViewController {
+    var canChangeEngine: Bool { !running && !waitingForNetwork }
+
+    func showKeyMapping(from presenter: UIViewController) {
+        loadViewIfNeeded()
+        let page = zeehoKeyPage()
+        let navigation = UINavigationController(rootViewController: page)
+        page.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak navigation] _ in
+            navigation?.dismiss(animated: true)
+        })
+        presenter.present(navigation, animated: true)
     }
 }

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		556EBF3A8E6C5EAAAE4EA220 /* ZYNPGEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 556EBF3A8E6C5EAAAE4EA221 /* ZYNPGEngine */; };
 		7E96AD8A0902263D7707A076 /* App/TailingSocket.swift in Sources */ = {isa = PBXBuildFile; fileRef = D69FD1F200ECE2D7FA951B51 /* App/TailingSocket.swift */; };
 		BF8C88925F55D6937482C442 /* App/TailingProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1742C549D25653794782E49 /* App/TailingProtocol.swift */; };
 		88C07C68A7CFD386DB471AF9 /* App/TailingOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15C6BB68729B79CB1589593B /* App/TailingOutput.swift */; };
@@ -190,6 +191,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				556EBF3A8E6C5EAAAE4EA220 /* ZYNPGEngine in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -313,6 +315,7 @@
 			dependencies = (
 			);
 			name = TDSCarKit;
+			packageProductDependencies = (556EBF3A8E6C5EAAAE4EA221 /* ZYNPGEngine */,);
 			productName = TDSCarKit;
 			productReference = 38A007151ABE87CC01A5B6E9 /* TDSCarKit.app */;
 			productType = "com.apple.product-type.application";
@@ -337,6 +340,7 @@
 			productRefGroup = FBDC4F23F93125BBEEAE800C /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
+			packageReferences = (556EBF3A8E6C5EAAAE4EA222 /* XCLocalSwiftPackageReference "NativeEngines/ZYNPG" */,);
 			targets = (
 				0E8A3AD980EC179856012B7E /* TDSCarKit */,
 			);
@@ -448,6 +452,20 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		556EBF3A8E6C5EAAAE4EA222 /* XCLocalSwiftPackageReference "NativeEngines/ZYNPG" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = NativeEngines/ZYNPG;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		556EBF3A8E6C5EAAAE4EA221 /* ZYNPGEngine */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ZYNPGEngine;
+		};
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */
 		639A7CA24D39909E713B47F7 /* Release */ = {

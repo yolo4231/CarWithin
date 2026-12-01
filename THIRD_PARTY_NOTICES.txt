@@ -58,3 +58,7 @@ EvoPlay native integration adapts the ZEEHO instrument PXC connection,
 handlebar event translation, and Wi-Fi QR parser/scanner from ZYNPG_JH
 (gyqworld/ZYNPG_JH, commit 802bee7, AGPL-3.0-only).
 https://github.com/gyqworld/ZYNPG_JH/tree/802bee7
+
+The optional ZYNPG_JH engine is derived from https://github.com/gyqworld/ZYNPG_JH
+at 802bee75ea73e66fb41476ca183923639ec71cb5. The vendored source and its notices
+are in NativeEngines/ZYNPG. The original project is licensed under AGPL-3.0.

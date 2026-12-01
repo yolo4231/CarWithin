@@ -120,6 +120,11 @@ struct ReleaseHistoryView: View {
     }
 
     private static let evoPlayReleases = [
+        EvoPlayRelease(version: "1.2.0", notes: """
+            - 原生界面新增投屏、仪表、应用和设置标签，首页显示仪表预览、连接设置和投屏进度。
+            - 新增可切换的极核 6.2 寸增强方案，支持融合仪表、Apple 副屏地图、OBD 蓝牙、应用市场和自动启停。
+            - 默认 EvoPlay 方案保留已实测出画的 AE3 Pro 5 寸协议及 30 FPS 上限。
+            """),
         EvoPlayRelease(version: "1.1.0", notes: """
             - 首页提供按品牌分组的输出目标、Wi-Fi 预设和本机 CarPlay 连接状态。
             - 极核 6.2 寸可选 EvoPlay 与 ZYNPG_JH 投屏实现，并支持后者的车把按键配置。

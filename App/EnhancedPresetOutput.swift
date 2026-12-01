@@ -148,7 +148,8 @@ private final class EnhancedPresetPanel: UIStackView {
     private let label = UILabel()
     private let surface: H264Surface?
     private var player: AVPlayer?
-    private var openURL: URL?
+    private let openBrowserButton = UIButton(type: .system)
+    private var openURL: URL? { didSet { openBrowserButton.isEnabled = openURL != nil } }
     private weak var session: ZYNPGSession?
     private var slots = TouchSlots(count: CarPlayInfo.touchContacts)
     private var activeGeneration: UUID?
@@ -172,7 +173,10 @@ private final class EnhancedPresetPanel: UIStackView {
         label.adjustsFontForContentSizeCategory = true
         addArrangedSubview(label)
         if let surface {
-            surface.heightAnchor.constraint(equalTo: surface.widthAnchor, multiplier: CGFloat(size.height) / CGFloat(size.width)).isActive = true
+            let aspect = surface.heightAnchor.constraint(equalTo: surface.widthAnchor,
+                                                         multiplier: CGFloat(size.height) / CGFloat(size.width))
+            aspect.priority = .defaultHigh
+            aspect.isActive = true
             surface.onTouches = { [weak self] points in self?.sendTouches("local", points) }
             surface.isHidden = true
             addArrangedSubview(surface)
@@ -185,13 +189,13 @@ private final class EnhancedPresetPanel: UIStackView {
             addArrangedSubview(picker)
         }
         if target == .browser {
-            let open = UIButton(type: .system)
-            open.configuration = .tinted()
-            open.configuration?.title = "打开浏览器接收页"
-            open.addAction(UIAction { [weak self] _ in
+            openBrowserButton.configuration = .tinted()
+            openBrowserButton.configuration?.title = "打开浏览器接收页"
+            openBrowserButton.isEnabled = false
+            openBrowserButton.addAction(UIAction { [weak self] _ in
                 if let url = self?.openURL { UIApplication.shared.open(url) }
             }, for: .touchUpInside)
-            addArrangedSubview(open)
+            addArrangedSubview(openBrowserButton)
         }
     }
 

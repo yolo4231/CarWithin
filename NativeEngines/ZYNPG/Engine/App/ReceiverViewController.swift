@@ -425,7 +425,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         connection.contentHorizontalAlignment = .leading
         connection.addTarget(self, action: #selector(openOutputPreset), for: .touchUpInside)
         let mainStack = UIStackView(arrangedSubviews: [heroStack, connection, stepsCard, actionStack, statusTilesStack, controlCard])
-        if let outputPanel { mainStack.addArrangedSubview(outputPanel) }
+        if let outputPanel { mainStack.insertArrangedSubview(outputPanel, at: 4) }
         mainStack.axis = .vertical
         mainStack.spacing = 16
         mainStack.setCustomSpacing(20, after: heroStack)
@@ -1190,7 +1190,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             } else if let value = UInt16(text), value > 0, value != UInt16(outputPortField.text ?? "") {
                 shared.set(Int(value), forKey: "secureVideoOutputPort")
             } else {
-                secureOutputPortField.text = (shared.object(forKey: "secureVideoOutputPort") as? Int).map(String.init)
+                secureOutputPortField.text = (shared.object(forKey: "secureVideoOutputPort") as? Int).map { String($0) }
             }
         }
     }
@@ -2586,7 +2586,7 @@ extension ReceiverViewController {
             browserEnabled.isOn = shared.object(forKey: "videoOutputEnabled") as? Bool ?? true
             let webPort = shared.object(forKey: "videoOutputPort") as? Int ?? 9888
             outputPortField.text = String(webPort)
-            secureOutputPortField.text = (shared.object(forKey: "secureVideoOutputPort") as? Int).map(String.init)
+            secureOutputPortField.text = (shared.object(forKey: "secureVideoOutputPort") as? Int).map { String($0) }
             secureOutputPortField.placeholder = "自动"
             browserEnabled.addTarget(self, action: #selector(saveWebOutput), for: .valueChanged)
             for field in [outputPortField, secureOutputPortField] {
@@ -3272,7 +3272,7 @@ extension ReceiverViewController {
             let report = self.ultraProbeReport
             let proposed = report.proposedFeatures.isEmpty ? "尚未收到（请先启动一次 CarPlay 会话）" : report.proposedFeatures.joined(separator: ", ")
             let enabled = report.enabledFeatures.isEmpty ? "无" : report.enabledFeatures.joined(separator: ", ")
-            let extra = report.extraStreamTypes.isEmpty ? "无" : report.extraStreamTypes.map(String.init).joined(separator: ", ")
+            let extra = report.extraStreamTypes.isEmpty ? "无" : report.extraStreamTypes.map { String($0) }.joined(separator: ", ")
             let cmds = report.observedCommands.isEmpty ? "暂无" : report.observedCommands.joined(separator: ", ")
             return [
                 SettingsSection("CarPlay 副屏协商状态", footer: "启用苹果副屏地图（altScreen 111）后，iPhone 会同步下发一路实时仪表导航视频流；切换「融合地图仪表」模式即可将该流与极核 OBD 数据合成推送。", [

@@ -20,7 +20,7 @@ struct ReleaseHistoryView: View {
             """),
         EvoPlayRelease(version: "1.1.0", notes: """
             - 首页提供按品牌分组的输出目标、Wi-Fi 预设和本机 CarPlay 连接状态。
-            - 极核 6.2 寸可选 两种投屏实现，并支持后者的车把按键配置。
+            - 极核 6.2 寸可选兼容模式或全屏模式，全屏模式支持车把按键配置。
             - AE3 Pro 5 寸可选 25 / 30 FPS，仪表配网支持相机与相册扫码。
             """),
         EvoPlayRelease(version: "1.0.5", notes: """

@@ -1136,7 +1136,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         let fps = selectedZeehoFPS
         config.width = ZeehoOutput.width
         config.height = usesAE3Transport ? 480 : ZeehoOutput.height
-        config.instrumentTransport = usesAE3Transport ? ae3Transport : nil
+        if usesAE3Transport {
+            config.instrumentTransport = ae3Transport
+        } else {
+            config.instrumentTransport = nil
+        }
         config.maxFPS = max(30, fps)
         config.zeehoFPS = fps
         config.videoCodec = .h264
